@@ -9,37 +9,120 @@ static NSURL *makeTempDirectory(void) {
     return url;
 }
 
+static void writeJSON(NSDictionary *json, NSURL *directory) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
+    [data writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
+}
+
+static NSDictionary *readJSON(NSURL *directory) {
+    NSData *data = [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"config.json"]];
+    return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+}
+
 static void testMissingConfigReturnsDefaults(void) {
     CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:makeTempDirectory()];
     CWConfig *config = [store loadConfig];
+    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualObjects(config.messages[0].text, CWDefaultMessageText);
     CWAssertEqualIntegers(config.networks.count, 0);
     CWAssertEqualIntegers(config.mode, CWOverlayModeBanner);
-    CWAssertEqualObjects(config.message, CWDefaultWarningMessage);
     CWAssertEqualObjects(store.lastLoadWarning, @"");
 }
 
-static void testRoundTripAndPermissions(void) {
+static void testMigratesVersion1Config(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @1, @"networks": @[@"A", @"B "],
+                 @"mode": @"border", @"message": @"旧文案" }, directory);
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [store loadConfig];
+    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualObjects(config.messages[0].text, CWDefaultMessageText);
+    CWAssertEqualIntegers(config.networks.count, 2);
+    CWAssertEqualObjects(config.networks[0].ssid, @"A");
+    CWAssertEqualObjects(config.networks[1].ssid, @"B ");
+    CWAssertEqualObjects(config.networks[0].messageID, config.messages[0].identifier);
+    CWAssertEqualIntegers(config.networks[0].tone, CWToneRed);
+    CWAssertEqualIntegers(config.mode, CWOverlayModeBorder);
+    CWAssertEqualObjects(store.lastLoadWarning, @"");
+}
+
+static void testMigrationWritesBackV2(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @1, @"networks": @[@"A"], @"mode": @"card" }, directory);
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    (void)[store loadConfig];
+    CWAssertEqualIntegers([readJSON(directory)[@"version"] integerValue], 2);
+}
+
+static void testCleansMessagesAndNetworks(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{
+        @"version": @2, @"mode": @"card",
+        @"messages": @[
+            @{ @"id": @"m1", @"text": @"注意 {WIFI_NAME}" },
+            @{ @"id": @"m1", @"text": @"重复 id" },
+            @{ @"id": @"", @"text": @"空 id" },
+            @{ @"id": @"m2", @"text": @"   " },
+        ],
+        @"networks": @[
+            @{ @"ssid": @"A", @"messageID": @"missing", @"tone": @"bogus" },
+            @{ @"ssid": @"A", @"messageID": @"m1", @"tone": @"blue" },
+            @{ @"ssid": @"", @"messageID": @"m1", @"tone": @"red" },
+            @{ @"ssid": @"B", @"messageID": @"m1", @"tone": @"green" },
+        ],
+    }, directory);
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [store loadConfig];
+    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualObjects(config.messages[0].identifier, @"m1");
+    CWAssertEqualIntegers(config.networks.count, 2);
+    CWAssertEqualObjects(config.networks[0].ssid, @"A");
+    CWAssertEqualObjects(config.networks[0].messageID, @"m1");
+    CWAssertEqualIntegers(config.networks[0].tone, CWToneRed);
+    CWAssertEqualObjects(config.networks[1].ssid, @"B");
+    CWAssertEqualIntegers(config.networks[1].tone, CWToneGreen);
+    CWAssertEqualIntegers(config.mode, CWOverlayModeCard);
+}
+
+static void testEmptyMessagesGetDefault(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @2, @"messages": @[],
+                 @"networks": @[@{ @"ssid": @"A", @"messageID": @"gone", @"tone": @"blue" }] },
+              directory);
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [store loadConfig];
+    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualObjects(config.networks[0].messageID, config.messages[0].identifier);
+}
+
+static void testRoundTripV2AndPermissions(void) {
     NSURL *directory = makeTempDirectory();
     CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
-
     CWConfig *config = [CWConfig defaultConfig];
-    config.networks = @[@"Corp-WiFi", @"Home"];
     config.mode = CWOverlayModeBorder;
-    config.message = @"自定义警示";
-
+    config.messages = @[[CWMessage messageWithIdentifier:@"m1" text:@"自定义 {WIFI_NAME}"],
+                        [CWMessage messageWithIdentifier:@"m2" text:@"第二条"]];
+    config.networks = @[[CWNetworkEntry entryWithSSID:@"Corp-WiFi" messageID:@"m2" tone:CWTonePurple],
+                        [CWNetworkEntry entryWithSSID:@"Home " messageID:@"m1" tone:CWToneGreen]];
     NSError *error = nil;
     CWAssertTrue([store saveConfig:config error:&error]);
 
     CWConfig *loaded = [store loadConfig];
-    CWAssertEqualObjects(loaded.networks, (@[@"Corp-WiFi", @"Home"]));
     CWAssertEqualIntegers(loaded.mode, CWOverlayModeBorder);
-    CWAssertEqualObjects(loaded.message, @"自定义警示");
+    CWAssertEqualObjects(loaded.messages, config.messages);
+    CWAssertEqualObjects(loaded.networks, config.networks);
 
     NSDictionary *fileAttributes = [[NSFileManager defaultManager] attributesOfItemAtPath:store.configFileURL.path error:NULL];
     CWAssertEqualIntegers((NSInteger)[fileAttributes[NSFilePosixPermissions] unsignedLongValue], 0600);
-
     NSDictionary *directoryAttributes = [[NSFileManager defaultManager] attributesOfItemAtPath:directory.path error:NULL];
     CWAssertEqualIntegers((NSInteger)[directoryAttributes[NSFilePosixPermissions] unsignedLongValue], 0700);
+}
+
+static void testUnknownModeIsSanitized(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @2, @"mode": @"bogus", @"messages": @[] }, directory);
+    CWConfig *config = [[[CWConfigStore alloc] initWithDirectoryURL:directory] loadConfig];
+    CWAssertEqualIntegers(config.mode, CWOverlayModeBanner);
 }
 
 static void testCorruptJSONIsBackedUp(void) {
@@ -76,43 +159,14 @@ static void testWrongNetworksTypeIsCorrupt(void) {
     CWAssertTrue(store.lastLoadWarning.length > 0);
 }
 
-static void testUnknownModeAndInvalidMessageAreSanitized(void) {
-    NSURL *directory = makeTempDirectory();
-    NSDictionary *json = @{ @"version": @1, @"networks": @[@"A"], @"mode": @"bogus", @"message": @"   " };
-    NSData *data = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
-    [data writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
-
-    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
-    CWConfig *config = [store loadConfig];
-    CWAssertEqualObjects(config.networks, (@[@"A"]));
-    CWAssertEqualIntegers(config.mode, CWOverlayModeBanner);
-    CWAssertEqualObjects(config.message, CWDefaultWarningMessage);
-    CWAssertEqualObjects(store.lastLoadWarning, @""); // 可修复的字段不算文件损坏
-}
-
-static void testNetworksAreCleanedOnLoad(void) {
-    NSURL *directory = makeTempDirectory();
-    NSDictionary *json = @{ @"version": @1, @"networks": @[@"A", @"", @"A", @"B "] };
-    NSData *data = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
-    [data writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
-
-    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
-    CWConfig *config = [store loadConfig];
-    // 空串与精确重复被丢弃，顺序与首尾空格保留；纯空格 SSID 合法。
-    CWAssertEqualObjects(config.networks, (@[@"A", @"B "]));
-    CWAssertEqualObjects(store.lastLoadWarning, @"");
-
-    NSDictionary *spacesJSON = @{ @"version": @1, @"networks": @[@"   ", @"   ", @"A"] };
-    NSData *spacesData = [NSJSONSerialization dataWithJSONObject:spacesJSON options:0 error:NULL];
-    [spacesData writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
-    CWAssertEqualObjects([store loadConfig].networks, (@[@"   ", @"A"]));
-}
-
 void CWRunConfigStoreTests(void) {
     testMissingConfigReturnsDefaults();
-    testRoundTripAndPermissions();
+    testMigratesVersion1Config();
+    testMigrationWritesBackV2();
+    testCleansMessagesAndNetworks();
+    testEmptyMessagesGetDefault();
+    testRoundTripV2AndPermissions();
+    testUnknownModeIsSanitized();
     testCorruptJSONIsBackedUp();
     testWrongNetworksTypeIsCorrupt();
-    testUnknownModeAndInvalidMessageAreSanitized();
-    testNetworksAreCleanedOnLoad();
 }

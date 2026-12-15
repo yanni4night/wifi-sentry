@@ -5,10 +5,10 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface CWOverlayController : NSObject
-- (void)updateWithState:(CWWiFiState *)state
-               networks:(NSArray<NSString *> *)networks
-                   mode:(CWOverlayMode)mode
-                message:(NSString *)message;
+- (void)updateWithSSID:(nullable NSString *)ssid
+               message:(nullable NSString *)message
+                  tone:(CWTone)tone
+                  mode:(CWOverlayMode)mode;
 - (void)hideAll;
 @property (nonatomic, readonly) BOOL isShowingWarning;
 @end

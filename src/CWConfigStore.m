@@ -13,15 +13,16 @@ typedef NS_ENUM(NSInteger, CWConfigStoreErrorCode) {
 static NSString *const CWConfigFileName = @"config.json";
 static NSString *const CWCorruptBackupPrefix = @"config.json.corrupt-";
 static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢复默认设置。";
+static const NSInteger CWConfigVersion = 2;
 
 @implementation CWConfig
 
 - (instancetype)init {
     self = [super init];
     if (self) {
+        _messages = @[[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString text:CWDefaultMessageText]];
         _networks = @[];
         _mode = CWOverlayModeBanner;
-        _message = CWDefaultWarningMessage;
     }
     return self;
 }
@@ -74,31 +75,155 @@ static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢
     }
     NSDictionary *dictionary = (NSDictionary *)root;
 
+    id messagesValue = dictionary[@"messages"];
+    if (messagesValue != nil && ![messagesValue isKindOfClass:[NSArray class]]) {
+        [self handleCorruptFile];
+        return [CWConfig defaultConfig];
+    }
+
     id networksValue = dictionary[@"networks"];
-    if (networksValue != nil && ![self isStringArray:networksValue]) {
+    if (networksValue != nil && ![networksValue isKindOfClass:[NSArray class]]) {
+        [self handleCorruptFile];
+        return [CWConfig defaultConfig];
+    }
+
+    if ([self versionFromValue:dictionary[@"version"]] <= 1) {
+        return [self migratedConfigFromDictionary:dictionary networks:networksValue];
+    }
+    return [self configFromV2Dictionary:dictionary messages:messagesValue networks:networksValue];
+}
+
+- (NSInteger)versionFromValue:(id)value {
+    if ([value isKindOfClass:[NSNumber class]] || [value isKindOfClass:[NSString class]]) {
+        return [value integerValue];
+    }
+    return 0;
+}
+
+- (CWOverlayMode)modeFromValue:(id)value {
+    CWOverlayMode mode = CWOverlayModeBanner;
+    if ([value isKindOfClass:[NSString class]] && CWOverlayModeFromString(value, &mode)) {
+        return mode;
+    }
+    return CWOverlayModeBanner;
+}
+
+- (CWConfig *)migratedConfigFromDictionary:(NSDictionary *)dictionary networks:(id)networksValue {
+    NSArray<NSString *> *ssids = nil;
+    if (networksValue == nil) {
+        ssids = @[];
+    } else if ([self isStringArray:networksValue]) {
+        ssids = networksValue;
+    } else {
         [self handleCorruptFile];
         return [CWConfig defaultConfig];
     }
 
     CWConfig *config = [CWConfig defaultConfig];
-    if ([networksValue isKindOfClass:[NSArray class]]) {
-        config.networks = [self cleanedNetworks:networksValue];
-    }
+    config.mode = [self modeFromValue:dictionary[@"mode"]];
+    config.networks = [self networkEntriesFromSSIDs:ssids
+                                         messageID:config.messages.firstObject.identifier];
+    // 迁移结果立即尽力写回 v2；写失败不影响内存中的结果，也不提示文件损坏。
+    [self saveConfig:config error:NULL];
+    return config;
+}
 
-    id modeValue = dictionary[@"mode"];
-    if ([modeValue isKindOfClass:[NSString class]]) {
-        CWOverlayMode mode = CWOverlayModeBanner;
-        if (CWOverlayModeFromString(modeValue, &mode)) {
-            config.mode = mode;
+// 与 v1 的清理规则一致：丢弃空串和精确重复项，保留顺序与首尾空格。
+- (NSArray<CWNetworkEntry *> *)networkEntriesFromSSIDs:(NSArray<NSString *> *)ssids
+                                             messageID:(NSString *)messageID {
+    NSMutableArray<CWNetworkEntry *> *entries = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *ssid in ssids) {
+        if (ssid.length == 0 || [seen containsObject:ssid]) {
+            continue;
+        }
+        [seen addObject:ssid];
+        [entries addObject:[CWNetworkEntry entryWithSSID:ssid messageID:messageID tone:CWToneRed]];
+    }
+    return entries;
+}
+
+- (CWConfig *)configFromV2Dictionary:(NSDictionary *)dictionary messages:(id)messagesValue networks:(id)networksValue {
+    CWConfig *config = [CWConfig defaultConfig];
+    config.messages = [self cleanedMessages:messagesValue];
+    config.networks = [self cleanedNetworkEntries:networksValue messages:config.messages];
+    config.mode = [self modeFromValue:dictionary[@"mode"]];
+    return config;
+}
+
+- (NSArray<CWMessage *> *)cleanedMessages:(id)value {
+    NSMutableArray<CWMessage *> *messages = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    if ([value isKindOfClass:[NSArray class]]) {
+        for (id element in (NSArray *)value) {
+            if (![element isKindOfClass:[NSDictionary class]]) {
+                continue;
+            }
+            NSDictionary *dictionary = element;
+            id identifier = dictionary[@"id"];
+            id text = dictionary[@"text"];
+            if (![identifier isKindOfClass:[NSString class]] || ![text isKindOfClass:[NSString class]]) {
+                continue;
+            }
+            if ([(NSString *)identifier length] == 0) {
+                continue;
+            }
+            if (!CWIsValidMessageText(text)) {
+                continue;
+            }
+            if ([seen containsObject:identifier]) {
+                continue;
+            }
+            [seen addObject:identifier];
+            [messages addObject:[CWMessage messageWithIdentifier:identifier text:text]];
         }
     }
-
-    id messageValue = dictionary[@"message"];
-    if ([messageValue isKindOfClass:[NSString class]] && CWIsValidMessage(messageValue)) {
-        config.message = messageValue;
+    if (messages.count == 0) {
+        [messages addObject:[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString
+                                                        text:CWDefaultMessageText]];
     }
+    return messages;
+}
 
-    return config;
+- (NSArray<CWNetworkEntry *> *)cleanedNetworkEntries:(id)value messages:(NSArray<CWMessage *> *)messages {
+    NSMutableArray<CWNetworkEntry *> *entries = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    NSString *defaultMessageID = messages.firstObject.identifier;
+    if ([value isKindOfClass:[NSArray class]]) {
+        for (id element in (NSArray *)value) {
+            if (![element isKindOfClass:[NSDictionary class]]) {
+                continue;
+            }
+            NSDictionary *dictionary = element;
+            id ssid = dictionary[@"ssid"];
+            if (![ssid isKindOfClass:[NSString class]] || [(NSString *)ssid length] == 0) {
+                continue;
+            }
+            if ([seen containsObject:ssid]) {
+                continue;
+            }
+            [seen addObject:ssid];
+
+            NSString *messageID = defaultMessageID;
+            id messageIDValue = dictionary[@"messageID"];
+            if ([messageIDValue isKindOfClass:[NSString class]]
+                && CWMessageWithIdentifier(messages, messageIDValue) != nil) {
+                messageID = messageIDValue;
+            }
+
+            CWTone tone = CWToneRed;
+            id toneValue = dictionary[@"tone"];
+            if ([toneValue isKindOfClass:[NSString class]]) {
+                CWTone parsedTone = CWToneRed;
+                if (CWToneFromString(toneValue, &parsedTone)) {
+                    tone = parsedTone;
+                }
+            }
+
+            [entries addObject:[CWNetworkEntry entryWithSSID:ssid messageID:messageID tone:tone]];
+        }
+    }
+    return entries;
 }
 
 - (BOOL)isStringArray:(id)value {
@@ -111,21 +236,6 @@ static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢
         }
     }
     return YES;
-}
-
-// 手工编辑过的名单可能含空串或精确重复项：按原顺序清理。
-// 只比较原始字符串，因此“仅由空格组成”的合法 SSID 和首尾空格都会保留。
-- (NSArray<NSString *> *)cleanedNetworks:(NSArray<NSString *> *)networks {
-    NSMutableArray<NSString *> *cleaned = [NSMutableArray array];
-    NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    for (NSString *network in networks) {
-        if (network.length == 0 || [seen containsObject:network]) {
-            continue;
-        }
-        [seen addObject:network];
-        [cleaned addObject:network];
-    }
-    return cleaned;
 }
 
 - (void)handleCorruptFile {
@@ -173,11 +283,25 @@ static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢
         return NO;
     }
 
+    NSMutableArray<NSDictionary *> *messages = [NSMutableArray array];
+    for (CWMessage *message in config.messages) {
+        [messages addObject:@{ @"id": message.identifier, @"text": message.text }];
+    }
+
+    NSMutableArray<NSDictionary *> *networks = [NSMutableArray array];
+    for (CWNetworkEntry *entry in config.networks) {
+        [networks addObject:@{
+            @"ssid": entry.ssid,
+            @"messageID": entry.messageID,
+            @"tone": CWToneToString(entry.tone),
+        }];
+    }
+
     NSDictionary *json = @{
-        @"version": @1,
-        @"networks": config.networks,
+        @"version": @(CWConfigVersion),
         @"mode": CWOverlayModeToString(config.mode),
-        @"message": config.message,
+        @"messages": messages,
+        @"networks": networks,
     };
 
     NSError *serializationError = nil;

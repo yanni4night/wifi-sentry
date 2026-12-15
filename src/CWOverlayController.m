@@ -36,6 +36,7 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     NSString *_lastRefreshKey;
     NSString *_lastSSID;
     NSString *_lastMessage;
+    CWTone _lastTone;
     CWOverlayMode _lastMode;
 }
 
@@ -55,25 +56,25 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)updateWithState:(CWWiFiState *)state
-               networks:(NSArray<NSString *> *)networks
-                   mode:(CWOverlayMode)mode
-                message:(NSString *)message {
-    if (!CWShouldShowWarning(state, networks)) {
+- (void)updateWithSSID:(NSString *)ssid
+               message:(NSString *)message
+                  tone:(CWTone)tone
+                  mode:(CWOverlayMode)mode {
+    if (ssid == nil || message == nil) {
         [self hideAll];
         return;
     }
 
-    NSString *ssid = state.ssid ?: @"";
-    NSString *displayMessage = CWDisplayMessage(message);
-    NSString *refreshKey = [NSString stringWithFormat:@"%ld|%@|%@", (long)mode, ssid, displayMessage];
+    NSString *refreshKey = [NSString stringWithFormat:@"%ld|%@|%@|%ld",
+                            (long)mode, ssid, message, (long)tone];
     if (_panels.count > 0 && [refreshKey isEqualToString:_lastRefreshKey]) {
         return;
     }
 
     _lastRefreshKey = refreshKey;
     _lastSSID = ssid;
-    _lastMessage = displayMessage;
+    _lastMessage = message;
+    _lastTone = tone;
     _lastMode = mode;
     [self rebuildPanels];
 }
@@ -84,6 +85,7 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     _lastRefreshKey = nil;
     _lastSSID = nil;
     _lastMessage = nil;
+    _lastTone = CWToneRed;
     _lastMode = (CWOverlayMode)-1;
 }
 

@@ -6,9 +6,9 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString * const CWConfigStoreErrorDomain;
 
 @interface CWConfig : NSObject
-@property (nonatomic, copy) NSArray<NSString *> *networks;
+@property (nonatomic, copy) NSArray<CWMessage *> *messages;
+@property (nonatomic, copy) NSArray<CWNetworkEntry *> *networks;
 @property (nonatomic) CWOverlayMode mode;
-@property (nonatomic, copy) NSString *message;
 + (instancetype)defaultConfig;
 @end
 

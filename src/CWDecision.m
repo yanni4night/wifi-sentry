@@ -88,43 +88,153 @@ CWWiFiState *CWParseNetworksetupOutput(NSString * _Nullable output) {
                               detail:@"无法读取 Wi-Fi 名称"];
 }
 
-NSString * const CWDefaultWarningMessage = @"当前网络需要特别注意安全：请勿登录个人账号、传输敏感资料或进行敏感操作。";
-const NSUInteger CWMaxMessageLength = 120;
+NSString * const CWDefaultMessageText = @"当前网络 {WIFI_NAME}：请勿登录个人账号、传输敏感资料或进行敏感操作。";
+const NSUInteger CWMaxMessageTextLength = 200;
 
-BOOL CWIsNetworkMatched(NSString * _Nullable ssid, NSArray<NSString *> *networks) {
-    return ssid != nil && [networks containsObject:ssid];
+#pragma mark - Message model
+
+@interface CWMessage ()
+@property (nonatomic, copy, readwrite) NSString *identifier;
+@property (nonatomic, copy, readwrite) NSString *text;
+@end
+
+@implementation CWMessage
+
++ (instancetype)messageWithIdentifier:(NSString *)identifier text:(NSString *)text {
+    CWMessage *message = [[self alloc] init];
+    message.identifier = identifier;
+    message.text = text;
+    return message;
 }
 
-BOOL CWShouldShowWarning(CWWiFiState *state, NSArray<NSString *> *networks) {
-    return state.kind == CWWiFiStateKindConnected && CWIsNetworkMatched(state.ssid, networks);
-}
-
-NSArray<NSString *> *CWNetworksByAddingNetwork(NSArray<NSString *> *networks, NSString *network) {
-    if (network.length == 0 || [networks containsObject:network]) {
-        return networks;
+- (BOOL)isEqual:(id)object {
+    if (self == object) {
+        return YES;
     }
-    return [networks arrayByAddingObject:network];
-}
-
-NSArray<NSString *> *CWNetworksByRemovingNetworkAtIndex(NSArray<NSString *> *networks, NSUInteger index) {
-    if (index >= networks.count) {
-        return networks;
-    }
-    NSMutableArray<NSString *> *result = [networks mutableCopy];
-    [result removeObjectAtIndex:index];
-    return result;
-}
-
-BOOL CWIsValidMessage(NSString *message) {
-    if (message == nil) {
+    if (![object isKindOfClass:[CWMessage class]]) {
         return NO;
     }
-    NSString *trimmed = [message stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    return trimmed.length > 0 && message.length <= CWMaxMessageLength;
+    CWMessage *other = object;
+    return [self.identifier isEqualToString:other.identifier]
+        && [self.text isEqualToString:other.text];
 }
 
-NSString *CWDisplayMessage(NSString *message) {
-    return CWIsValidMessage(message) ? message : CWDefaultWarningMessage;
+- (NSUInteger)hash {
+    return self.identifier.hash ^ self.text.hash;
+}
+
+@end
+
+#pragma mark - Network entry model
+
+@interface CWNetworkEntry ()
+@property (nonatomic, copy, readwrite) NSString *ssid;
+@property (nonatomic, copy, readwrite) NSString *messageID;
+@property (nonatomic, readwrite) CWTone tone;
+@end
+
+@implementation CWNetworkEntry
+
++ (instancetype)entryWithSSID:(NSString *)ssid messageID:(NSString *)messageID tone:(CWTone)tone {
+    CWNetworkEntry *entry = [[self alloc] init];
+    entry.ssid = ssid;
+    entry.messageID = messageID;
+    entry.tone = tone;
+    return entry;
+}
+
+- (BOOL)isEqual:(id)object {
+    if (self == object) {
+        return YES;
+    }
+    if (![object isKindOfClass:[CWNetworkEntry class]]) {
+        return NO;
+    }
+    CWNetworkEntry *other = object;
+    return [self.ssid isEqualToString:other.ssid]
+        && [self.messageID isEqualToString:other.messageID]
+        && self.tone == other.tone;
+}
+
+- (NSUInteger)hash {
+    return self.ssid.hash ^ self.messageID.hash ^ (NSUInteger)self.tone;
+}
+
+@end
+
+#pragma mark - Rules
+
+NSString *CWRenderMessage(NSString *template, NSString *ssid) {
+    NSString *text = template ?: @"";
+    return [text stringByReplacingOccurrencesOfString:@"{WIFI_NAME}" withString:ssid ?: @""];
+}
+
+BOOL CWIsValidMessageText(NSString * _Nullable text) {
+    if (text == nil) {
+        return NO;
+    }
+    NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return trimmed.length > 0 && text.length <= CWMaxMessageTextLength;
+}
+
+static NSArray<NSString *> *CWToneNames(void) {
+    return @[@"red", @"orange", @"amber", @"blue", @"purple", @"green", @"graphite"];
+}
+
+NSString *CWToneToString(CWTone tone) {
+    NSArray<NSString *> *names = CWToneNames();
+    if (tone < 0 || (NSUInteger)tone >= names.count) {
+        return names.firstObject;
+    }
+    return names[(NSUInteger)tone];
+}
+
+BOOL CWToneFromString(NSString *string, CWTone *outTone) {
+    NSUInteger index = [CWToneNames() indexOfObject:string];
+    if (index == NSNotFound) {
+        return NO;
+    }
+    *outTone = (CWTone)index;
+    return YES;
+}
+
+CWNetworkEntry * _Nullable CWMatchedNetworkEntry(NSString * _Nullable ssid, NSArray<CWNetworkEntry *> *entries) {
+    if (ssid == nil) {
+        return nil;
+    }
+    for (CWNetworkEntry *entry in entries) {
+        if ([entry.ssid isEqualToString:ssid]) {
+            return entry;
+        }
+    }
+    return nil;
+}
+
+CWMessage * _Nullable CWMessageWithIdentifier(NSArray<CWMessage *> *messages, NSString *identifier) {
+    for (CWMessage *message in messages) {
+        if ([message.identifier isEqualToString:identifier]) {
+            return message;
+        }
+    }
+    return nil;
+}
+
+NSArray<CWNetworkEntry *> *CWNetworkEntriesByAddingSSID(NSArray<CWNetworkEntry *> *entries, NSString *ssid, NSString *defaultMessageID) {
+    if (ssid.length == 0 || CWMatchedNetworkEntry(ssid, entries) != nil) {
+        return entries;
+    }
+    return [entries arrayByAddingObject:[CWNetworkEntry entryWithSSID:ssid
+                                                             messageID:defaultMessageID
+                                                                  tone:CWToneRed]];
+}
+
+NSArray<CWNetworkEntry *> *CWNetworkEntriesByRemovingIndex(NSArray<CWNetworkEntry *> *entries, NSUInteger index) {
+    if (index >= entries.count) {
+        return entries;
+    }
+    NSMutableArray<CWNetworkEntry *> *result = [entries mutableCopy];
+    [result removeObjectAtIndex:index];
+    return result;
 }
 
 NSString *CWOverlayModeToString(CWOverlayMode mode) {

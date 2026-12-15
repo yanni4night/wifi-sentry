@@ -334,20 +334,21 @@ static const CGFloat CWNetworkListRowInset = 8;
 
 #pragma mark - Config state
 
-- (CWConfig *)configWithNetworks:(NSArray<NSString *> *)networks
+- (CWConfig *)configWithNetworks:(NSArray<CWNetworkEntry *> *)networks
                             mode:(CWOverlayMode)mode
-                         message:(NSString *)message {
+                        messages:(NSArray<CWMessage *> *)messages {
     CWConfig *config = [CWConfig defaultConfig];
     config.networks = networks;
     config.mode = mode;
-    config.message = message;
+    config.messages = messages;
     return config;
 }
 
 - (void)reloadControlsFromConfig {
     _modeControl.selectedSegment = _config.mode;
-    if (![_messageTextView.string isEqualToString:_config.message]) {
-        _messageTextView.string = _config.message;
+    NSString *messageText = _config.messages.firstObject.text ?: @"";
+    if (![_messageTextView.string isEqualToString:messageText]) {
+        _messageTextView.string = messageText;
         _messageTextView.font = [NSFont systemFontOfSize:13];
     }
     _messageErrorLabel.hidden = YES;
@@ -383,11 +384,11 @@ static const CGFloat CWNetworkListRowInset = 8;
     [alert runModal];
 }
 
-- (void)commitNetworks:(NSArray<NSString *> *)networks {
+- (void)commitNetworks:(NSArray<CWNetworkEntry *> *)networks {
     if ([networks isEqualToArray:_config.networks]) {
         return;
     }
-    CWConfig *config = [self configWithNetworks:networks mode:_config.mode message:_config.message];
+    CWConfig *config = [self configWithNetworks:networks mode:_config.mode messages:_config.messages];
     [self commitConfig:config];
 }
 
@@ -407,11 +408,11 @@ static const CGFloat CWNetworkListRowInset = 8;
     }
 
     NSUInteger index = 0;
-    for (NSString *network in _config.networks) {
-        NSTextField *label = [NSTextField labelWithString:network];
+    for (CWNetworkEntry *entry in _config.networks) {
+        NSTextField *label = [NSTextField labelWithString:entry.ssid];
         label.font = [NSFont systemFontOfSize:12];
         label.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        label.toolTip = network;
+        label.toolTip = entry.ssid;
         [label setContentHuggingPriority:NSLayoutPriorityDefaultLow
                          forOrientation:NSLayoutConstraintOrientationHorizontal];
 
@@ -435,17 +436,20 @@ static const CGFloat CWNetworkListRowInset = 8;
 }
 
 - (void)addNetworkFromField:(id)sender {
-    NSArray<NSString *> *networks = CWNetworksByAddingNetwork(_config.networks, _networkField.stringValue);
+    NSString *defaultMessageID = _config.messages.firstObject.identifier ?: @"";
+    NSArray<CWNetworkEntry *> *networks = CWNetworkEntriesByAddingSSID(_config.networks,
+                                                                       _networkField.stringValue,
+                                                                       defaultMessageID);
     if (networks.count == _config.networks.count) {
         return;
     }
-    if ([self commitConfig:[self configWithNetworks:networks mode:_config.mode message:_config.message]]) {
+    if ([self commitConfig:[self configWithNetworks:networks mode:_config.mode messages:_config.messages]]) {
         _networkField.stringValue = @"";
     }
 }
 
 - (void)deleteNetwork:(NSButton *)sender {
-    NSArray<NSString *> *networks = CWNetworksByRemovingNetworkAtIndex(_config.networks, (NSUInteger)sender.tag);
+    NSArray<CWNetworkEntry *> *networks = CWNetworkEntriesByRemovingIndex(_config.networks, (NSUInteger)sender.tag);
     [self commitNetworks:networks];
 }
 
@@ -453,7 +457,10 @@ static const CGFloat CWNetworkListRowInset = 8;
     if (_state.kind != CWWiFiStateKindConnected || _state.ssid.length == 0) {
         return;
     }
-    NSArray<NSString *> *networks = CWNetworksByAddingNetwork(_config.networks, _state.ssid);
+    NSString *defaultMessageID = _config.messages.firstObject.identifier ?: @"";
+    NSArray<CWNetworkEntry *> *networks = CWNetworkEntriesByAddingSSID(_config.networks,
+                                                                       _state.ssid,
+                                                                       defaultMessageID);
     [self commitNetworks:networks];
 }
 
@@ -471,7 +478,17 @@ static const CGFloat CWNetworkListRowInset = 8;
     if (mode == _config.mode) {
         return;
     }
-    [self commitConfig:[self configWithNetworks:_config.networks mode:mode message:_config.message]];
+    [self commitConfig:[self configWithNetworks:_config.networks mode:mode messages:_config.messages]];
+}
+
+- (NSArray<CWMessage *> *)messagesByReplacingFirstText:(NSString *)text {
+    CWMessage *first = _config.messages.firstObject;
+    if (first == nil) {
+        return @[[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString text:text]];
+    }
+    NSMutableArray<CWMessage *> *messages = [_config.messages mutableCopy];
+    messages[0] = [CWMessage messageWithIdentifier:first.identifier text:text];
+    return messages;
 }
 
 - (void)updateMessageCount {
@@ -481,7 +498,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 - (void)updateMessageCountForLength:(NSUInteger)length {
     _messageCountLabel.stringValue = [NSString stringWithFormat:@"%lu / %lu",
                                       (unsigned long)length,
-                                      (unsigned long)CWMaxMessageLength];
+                                      (unsigned long)CWMaxMessageTextLength];
 }
 
 - (BOOL)textView:(NSTextView *)textView
@@ -491,13 +508,13 @@ static const CGFloat CWNetworkListRowInset = 8;
         return YES;
     }
     NSUInteger newLength = textView.string.length - affectedCharRange.length + replacementString.length;
-    if (newLength <= CWMaxMessageLength) {
+    if (newLength <= CWMaxMessageTextLength) {
         return YES;
     }
     // 超限时拒绝整段输入（而不是静默截断），并复用提示区域说明原因。
     NSBeep();
     _messageErrorLabel.stringValue = [NSString stringWithFormat:@"最多 %lu 字",
-                                      (unsigned long)CWMaxMessageLength];
+                                      (unsigned long)CWMaxMessageTextLength];
     _messageErrorLabel.hidden = NO;
     return NO;
 }
@@ -510,18 +527,20 @@ static const CGFloat CWNetworkListRowInset = 8;
     NSString *text = _messageTextView.string;
     [self updateMessageCountForLength:text.length];
 
-    if (!CWIsValidMessage(text)) {
+    if (!CWIsValidMessageText(text)) {
         _messageErrorLabel.stringValue = @"警示语不能为空";
         _messageErrorLabel.hidden = NO;
         return;
     }
     _messageErrorLabel.hidden = YES;
 
-    if ([text isEqualToString:_config.message]) {
+    if ([text isEqualToString:_config.messages.firstObject.text]) {
         return;
     }
 
-    CWConfig *config = [self configWithNetworks:_config.networks mode:_config.mode message:text];
+    CWConfig *config = [self configWithNetworks:_config.networks
+                                          mode:_config.mode
+                                      messages:[self messagesByReplacingFirstText:text]];
     NSError *error = nil;
     if (![_configStore saveConfig:config error:&error]) {
         [self presentSaveError:error];
