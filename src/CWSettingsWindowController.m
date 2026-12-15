@@ -4,12 +4,16 @@
 
 #import "CWLoginItemManager.h"
 #import "CWMessageEditorView.h"
+#import "CWToneStyle.h"
 
 static const CGFloat CWSettingsWindowWidth = 560;
 static const CGFloat CWSettingsWindowHeight = 720;
 static const CGFloat CWSettingsHorizontalMargin = 20;
-static const CGFloat CWNetworkListHeight = 110;
+static const CGFloat CWNetworkListHeight = 170;
 static const CGFloat CWNetworkListRowInset = 8;
+static const CGFloat CWNetworkMessagePopupMinimumWidth = 160;
+static const CGFloat CWNetworkTonePopupWidth = 110;
+static const NSUInteger CWNetworkMessageSummaryLength = 40;
 
 // 滚动视图的文档视图需要从顶部开始排布，NSView 默认坐标原点在左下角。
 @interface CWFlippedView : NSView
@@ -325,7 +329,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 - (void)reloadControlsFromConfig {
     _modeControl.selectedSegment = _config.mode;
     [self updateMessageEditor];
-    [self rebuildNetworkList];
+    [self rebuildNetworkRows];
     [self updateStatusSection];
     [self updateAddCurrentNetworkButton];
 }
@@ -383,15 +387,22 @@ static const CGFloat CWNetworkListRowInset = 8;
         return;
     }
     CWConfig *config = [self configWithNetworks:_config.networks mode:_config.mode messages:messages];
-    // 保存成功后 reloadControlsFromConfig 会刷新文案区与网络行
-    //（Task 5 将把 rebuildNetworkList 换成 rebuildNetworkRows），并通知 delegate；
-    // 保存失败则回滚到磁盘上的配置。
+    // 保存成功后 reloadControlsFromConfig 会刷新文案区与网络行（网络行的文案下拉随之重建），
+    // 并通知 delegate；保存失败则回滚到磁盘上的配置。
     [self commitConfig:config];
 }
 
 #pragma mark - Networks
 
-- (void)rebuildNetworkList {
+- (void)rebuildNetworkRows {
+    // 防御：条目指向不存在的文案时（例如配置被外部改过），回退到第一条文案并保存。
+    NSArray<CWNetworkEntry *> *networks = [self networksWithResolvedMessageIDs];
+    if (![networks isEqualToArray:_config.networks]) {
+        // 保存成功会经 reloadControlsFromConfig 重新进入本方法；失败则回滚到磁盘上的配置。
+        [self commitNetworks:networks];
+        return;
+    }
+
     for (NSView *view in [_networkListStack.arrangedSubviews copy]) {
         [_networkListStack removeArrangedSubview:view];
         [view removeFromSuperview];
@@ -406,30 +417,186 @@ static const CGFloat CWNetworkListRowInset = 8;
 
     NSUInteger index = 0;
     for (CWNetworkEntry *entry in _config.networks) {
-        NSTextField *label = [NSTextField labelWithString:entry.ssid];
-        label.font = [NSFont systemFontOfSize:12];
-        label.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        label.toolTip = entry.ssid;
-        [label setContentHuggingPriority:NSLayoutPriorityDefaultLow
-                         forOrientation:NSLayoutConstraintOrientationHorizontal];
-
-        NSButton *deleteButton = [NSButton buttonWithTitle:@"删除" target:self action:@selector(deleteNetwork:)];
-        deleteButton.tag = (NSInteger)index;
-        [deleteButton setContentHuggingPriority:NSLayoutPriorityRequired
-                                forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [deleteButton setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                              forOrientation:NSLayoutConstraintOrientationHorizontal];
-
-        NSStackView *row = [NSStackView stackViewWithViews:@[label, deleteButton]];
-        row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        row.alignment = NSLayoutAttributeCenterY;
-        row.spacing = 8;
-        row.translatesAutoresizingMaskIntoConstraints = NO;
+        NSView *row = [self networkRowForEntry:entry index:index];
         [_networkListStack addArrangedSubview:row];
         [row.widthAnchor constraintEqualToAnchor:_networkListStack.widthAnchor
                                        constant:-2 * CWNetworkListRowInset].active = YES;
         index += 1;
     }
+}
+
+- (NSArray<CWNetworkEntry *> *)networksWithResolvedMessageIDs {
+    NSMutableArray<CWNetworkEntry *> *networks = [NSMutableArray arrayWithCapacity:_config.networks.count];
+    for (CWNetworkEntry *entry in _config.networks) {
+        NSString *messageID = [self resolvedMessageIDForEntry:entry];
+        if ([messageID isEqualToString:entry.messageID]) {
+            [networks addObject:entry];
+        } else {
+            [networks addObject:[CWNetworkEntry entryWithSSID:entry.ssid
+                                                    messageID:messageID
+                                                         tone:entry.tone]];
+        }
+    }
+    return networks;
+}
+
+- (NSString *)resolvedMessageIDForEntry:(CWNetworkEntry *)entry {
+    if (CWMessageWithIdentifier(_config.messages, entry.messageID) != nil) {
+        return entry.messageID;
+    }
+    return _config.messages.firstObject.identifier ?: @"";
+}
+
+- (NSView *)networkRowForEntry:(CWNetworkEntry *)entry index:(NSUInteger)index {
+    NSTextField *ssidLabel = [NSTextField labelWithString:entry.ssid];
+    ssidLabel.font = [NSFont systemFontOfSize:12];
+    ssidLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    ssidLabel.toolTip = entry.ssid;
+    [ssidLabel setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                         forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [ssidLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                       forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSButton *deleteButton = [NSButton buttonWithTitle:@"删除" target:self action:@selector(deleteNetwork:)];
+    deleteButton.tag = (NSInteger)index;
+    [deleteButton setContentHuggingPriority:NSLayoutPriorityRequired
+                             forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [deleteButton setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSStackView *titleRow = [NSStackView stackViewWithViews:@[ssidLabel, deleteButton]];
+    titleRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    titleRow.alignment = NSLayoutAttributeCenterY;
+    titleRow.spacing = 8;
+
+    NSStackView *controlsRow = [NSStackView stackViewWithViews:@[
+        [self messagePopupForEntry:entry index:index],
+        [self tonePopupForEntry:entry index:index],
+    ]];
+    controlsRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    controlsRow.alignment = NSLayoutAttributeCenterY;
+    controlsRow.spacing = 8;
+
+    NSStackView *row = [NSStackView stackViewWithViews:@[titleRow, controlsRow]];
+    row.orientation = NSUserInterfaceLayoutOrientationVertical;
+    row.alignment = NSLayoutAttributeWidth;
+    row.spacing = 4;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    return row;
+}
+
+- (NSPopUpButton *)messagePopupForEntry:(CWNetworkEntry *)entry index:(NSUInteger)index {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    popup.translatesAutoresizingMaskIntoConstraints = NO;
+    popup.tag = (NSInteger)index;
+    popup.target = self;
+    popup.action = @selector(networkMessageChanged:);
+    popup.font = [NSFont systemFontOfSize:12];
+    [popup setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                     forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [popup setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [popup.widthAnchor constraintGreaterThanOrEqualToConstant:CWNetworkMessagePopupMinimumWidth].active = YES;
+
+    for (CWMessage *message in _config.messages) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[self summaryForMessage:message]
+                                                      action:nil
+                                               keyEquivalent:@""];
+        // 菜单项存文案 id：文案文本变化或列表重建后仍能按 id 找回当前选择。
+        item.representedObject = message.identifier;
+        item.toolTip = message.text;
+        [popup.menu addItem:item];
+    }
+
+    NSString *messageID = [self resolvedMessageIDForEntry:entry];
+    if (popup.numberOfItems > 0) {
+        [popup selectItemAtIndex:0];
+        for (NSMenuItem *item in popup.menu.itemArray) {
+            if ([item.representedObject isEqual:messageID]) {
+                [popup selectItem:item];
+                break;
+            }
+        }
+    }
+    return popup;
+}
+
+- (NSPopUpButton *)tonePopupForEntry:(CWNetworkEntry *)entry index:(NSUInteger)index {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    popup.translatesAutoresizingMaskIntoConstraints = NO;
+    popup.tag = (NSInteger)index;
+    popup.target = self;
+    popup.action = @selector(networkToneChanged:);
+    popup.font = [NSFont systemFontOfSize:12];
+    [popup setContentHuggingPriority:NSLayoutPriorityRequired
+                     forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [popup setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [popup.widthAnchor constraintEqualToConstant:CWNetworkTonePopupWidth].active = YES;
+
+    for (CWTone tone = CWToneRed; tone <= CWToneGraphite; tone++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[CWToneStyle localizedNameForTone:tone]
+                                                      action:nil
+                                               keyEquivalent:@""];
+        item.image = [CWToneStyle swatchImageForTone:tone];
+        item.tag = tone;
+        [popup.menu addItem:item];
+    }
+    [popup selectItemWithTag:entry.tone];
+    if (popup.selectedItem == nil) {
+        [popup selectItemAtIndex:0];
+    }
+    return popup;
+}
+
+- (NSString *)summaryForMessage:(CWMessage *)message {
+    NSString *summary = [message.text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    if (summary.length <= CWNetworkMessageSummaryLength) {
+        return summary;
+    }
+    return [[summary substringToIndex:CWNetworkMessageSummaryLength - 1] stringByAppendingString:@"…"];
+}
+
+- (void)networkMessageChanged:(NSPopUpButton *)sender {
+    NSUInteger index = (NSUInteger)sender.tag;
+    if (index >= _config.networks.count) {
+        return;
+    }
+    NSString *messageID = sender.selectedItem.representedObject;
+    if (![messageID isKindOfClass:[NSString class]]) {
+        return;
+    }
+    CWNetworkEntry *entry = _config.networks[index];
+    if ([entry.messageID isEqualToString:messageID]) {
+        return;
+    }
+    [self replaceNetworkAtIndex:index
+                      withEntry:[CWNetworkEntry entryWithSSID:entry.ssid
+                                                   messageID:messageID
+                                                        tone:entry.tone]];
+}
+
+- (void)networkToneChanged:(NSPopUpButton *)sender {
+    NSUInteger index = (NSUInteger)sender.tag;
+    if (index >= _config.networks.count || sender.selectedItem == nil) {
+        return;
+    }
+    CWNetworkEntry *entry = _config.networks[index];
+    CWTone tone = (CWTone)sender.selectedItem.tag;
+    if (entry.tone == tone) {
+        return;
+    }
+    [self replaceNetworkAtIndex:index
+                      withEntry:[CWNetworkEntry entryWithSSID:entry.ssid
+                                                   messageID:entry.messageID
+                                                        tone:tone]];
+}
+
+- (void)replaceNetworkAtIndex:(NSUInteger)index withEntry:(CWNetworkEntry *)entry {
+    NSMutableArray<CWNetworkEntry *> *networks = [_config.networks mutableCopy];
+    networks[index] = entry;
+    // commitNetworks 保存成功后刷新界面并通知 delegate；失败则弹错并回滚下拉选择。
+    [self commitNetworks:networks];
 }
 
 - (void)addNetworkFromField:(id)sender {
