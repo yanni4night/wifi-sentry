@@ -56,7 +56,7 @@
     _loginItemMenuItem = loginItem;
     [self applyLoginItemStatusToMenuItem];
 
-    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 WiFi 警示"
+    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 WiFi 哨兵"
                                                       action:@selector(statusItemQuit:)
                                                keyEquivalent:@"q"];
     quitItem.target = self;
@@ -151,7 +151,7 @@
         symbolName = @"wifi.slash";
     }
 
-    NSImage *image = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:@"WiFi 警示"];
+    NSImage *image = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:@"WiFi 哨兵"];
     image.template = YES;
     _statusItem.button.image = image;
     _statusItem.button.contentTintColor = tintColor; // nil 恢复正常着色，避免警告色残留

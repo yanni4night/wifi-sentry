@@ -1,4 +1,4 @@
-APP_NAME := CorpWiFiWarn
+APP_NAME := WiFiSentry
 BUILD_DIR := build
 DIST_DIR := dist
 APP_BUNDLE := $(DIST_DIR)/$(APP_NAME).app

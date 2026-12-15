@@ -81,7 +81,7 @@ static const CGFloat CWNetworkListRowInset = 8;
                                                               | NSWindowStyleMaskMiniaturizable)
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-    window.title = @"WiFi 警示设置";
+    window.title = @"WiFi 哨兵设置";
     window.releasedWhenClosed = NO;
     window.delegate = self;
     _window = window;
@@ -325,7 +325,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 
 - (void)addPrivacySectionToStack:(NSStackView *)root {
     NSTextField *privacyLabel = [self wrappingLabel:
-        @"WiFi 警示只在本机读取当前 Wi-Fi 名称，不发起任何网络连接，不收集或上传数据。"];
+        @"WiFi 哨兵只在本机读取当前 Wi-Fi 名称，不发起任何网络连接，不收集或上传数据。"];
     privacyLabel.textColor = NSColor.secondaryLabelColor;
     [root addArrangedSubview:privacyLabel];
     [privacyLabel.widthAnchor constraintEqualToAnchor:root.widthAnchor

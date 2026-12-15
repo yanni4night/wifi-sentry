@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleExecutable</key>
-    <string>CorpWiFiWarn</string>
+    <string>WiFiSentry</string>
     <key>CFBundleIdentifier</key>
-    <string>com.example.CorpWiFiWarn</string>
+    <string>com.yanni4night.WiFiSentry</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>CorpWiFiWarn</string>
+    <string>WiFiSentry</string>
     <key>CFBundleDisplayName</key>
-    <string>WiFi 警示</string>
+    <string>WiFi 哨兵</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

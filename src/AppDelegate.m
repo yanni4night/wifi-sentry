@@ -26,7 +26,7 @@
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSURL *supportDirectory = [[fileManager URLsForDirectory:NSApplicationSupportDirectory
                                                   inDomains:NSUserDomainMask] firstObject];
-    NSURL *configDirectory = [supportDirectory URLByAppendingPathComponent:@"CorpWiFiWarn" isDirectory:YES];
+    NSURL *configDirectory = [supportDirectory URLByAppendingPathComponent:@"WiFiSentry" isDirectory:YES];
 
     _configStore = [[CWConfigStore alloc] initWithDirectoryURL:configDirectory];
     BOOL configFileExisted = [fileManager fileExistsAtPath:_configStore.configFileURL.path];
@@ -125,7 +125,7 @@
     alert.alertStyle = NSAlertStyleInformational;
     alert.messageText = @"需要在系统设置中批准登录项";
     alert.informativeText = @"macOS 已登记“登录时自动启动”，但在你批准之前它不会生效。"
-                            @"请前往“系统设置 > 通用 > 登录项”允许 WiFi 警示。";
+                            @"请前往“系统设置 > 通用 > 登录项”允许 WiFi 哨兵。";
     [alert addButtonWithTitle:@"打开系统设置"];
     [alert addButtonWithTitle:@"稍后"];
     if ([alert runModal] == NSAlertFirstButtonReturn) {
