@@ -1,5 +1,7 @@
 #import "CWCardView.h"
 
+#import "CWToneStyle.h"
+
 static const CGFloat CWCardGlowMargin = 12;
 static const CGFloat CWCardCornerRadius = 14;
 static const CGFloat CWCardContentInset = 20;
@@ -8,16 +10,9 @@ static const CGFloat CWCardIconSize = 22;
 static const CGFloat CWCardSpacing = 8;
 static const CGFloat CWCardMinimumHeight = 96;
 
-static NSColor *CWCardBackgroundColor(void) {
-    return [NSColor colorWithSRGBRed:0.12 green:0.12 blue:0.13 alpha:1.0];
-}
-
-static NSColor *CWCardAccentColor(void) {
-    return [NSColor colorWithSRGBRed:0.93 green:0.20 blue:0.20 alpha:1.0];
-}
-
 @interface CWCardView ()
 @property (nonatomic, strong) NSTextField *messageLabel;
+@property (nonatomic) CWTone tone;
 @end
 
 @implementation CWCardView
@@ -26,47 +21,25 @@ static NSColor *CWCardAccentColor(void) {
     return CWCardGlowMargin;
 }
 
-- (instancetype)initWithSSID:(NSString *)ssid message:(NSString *)message {
+- (instancetype)initWithMessage:(NSString *)message tone:(CWTone)tone {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        [self buildSubviewsWithSSID:ssid message:message];
+        _tone = tone;
+        [self buildSubviewsWithMessage:message];
     }
     return self;
 }
 
-- (void)buildSubviewsWithSSID:(NSString *)ssid message:(NSString *)message {
+- (void)buildSubviewsWithMessage:(NSString *)message {
+    NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
+
     NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSZeroRect];
     iconView.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
-                               accessibilityDescription:@"网络安全警告"];
-    iconView.contentTintColor = CWCardAccentColor();
+                               accessibilityDescription:@"警告"];
+    iconView.contentTintColor = accent;
     iconView.imageScaling = NSImageScaleProportionallyDown;
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSTextField *titleLabel = [NSTextField labelWithString:@"网络安全警告"];
-    titleLabel.font = [NSFont boldSystemFontOfSize:16];
-    titleLabel.textColor = NSColor.whiteColor;
-    titleLabel.lineBreakMode = NSLineBreakByClipping;
-    [titleLabel setContentHuggingPriority:NSLayoutPriorityRequired
-                          forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [titleLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
-
-    NSStackView *titleRow = [NSStackView stackViewWithViews:@[iconView, titleLabel]];
-    titleRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    titleRow.alignment = NSLayoutAttributeCenterY;
-    titleRow.spacing = CWCardSpacing;
-    titleRow.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSTextField *ssidLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"当前网络：%@", ssid]];
-    ssidLabel.font = [NSFont systemFontOfSize:13];
-    ssidLabel.textColor = [NSColor.whiteColor colorWithAlphaComponent:0.85];
-    ssidLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    [ssidLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh
-                         forOrientation:NSLayoutConstraintOrientationHorizontal];
-    // SSID 优先完整显示：只有正文可以比它先被压缩。
-    [ssidLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh + 1
-                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSTextField *messageLabel = [NSTextField wrappingLabelWithString:message];
     messageLabel.font = [NSFont systemFontOfSize:13];
@@ -79,9 +52,9 @@ static NSColor *CWCardAccentColor(void) {
                                            forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.messageLabel = messageLabel;
 
-    NSStackView *stack = [NSStackView stackViewWithViews:@[titleRow, ssidLabel, messageLabel]];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.alignment = NSLayoutAttributeWidth;
+    NSStackView *stack = [NSStackView stackViewWithViews:@[iconView, messageLabel]];
+    stack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    stack.alignment = NSLayoutAttributeTop;
     stack.spacing = CWCardSpacing;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:stack];
@@ -110,19 +83,20 @@ static NSColor *CWCardAccentColor(void) {
                                                         xRadius:CWCardCornerRadius
                                                         yRadius:CWCardCornerRadius];
 
-    // 先在卡片形状周围画柔和红色外发光，再画不透明底和 3pt 红色描边。
+    // 先在卡片形状周围画柔和的外发光，再画不透明底和描边，颜色都来自当前色调。
+    NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
     NSShadow *glow = [[NSShadow alloc] init];
-    glow.shadowColor = [CWCardAccentColor() colorWithAlphaComponent:0.9];
+    glow.shadowColor = [accent colorWithAlphaComponent:0.9];
     glow.shadowBlurRadius = 10;
     glow.shadowOffset = NSMakeSize(0, 0);
 
     [NSGraphicsContext saveGraphicsState];
     [glow set];
-    [CWCardBackgroundColor() setFill];
+    [[CWToneStyle backgroundColorForTone:self.tone] setFill];
     [path fill];
     [NSGraphicsContext restoreGraphicsState];
 
-    [CWCardAccentColor() setStroke];
+    [accent setStroke];
     path.lineWidth = CWCardBorderWidth;
     [path stroke];
 }
@@ -137,7 +111,7 @@ static NSColor *CWCardAccentColor(void) {
     widthConstraint.active = YES;
 
     self.messageLabel.preferredMaxLayoutWidth =
-        MAX(width - 2 * (CWCardGlowMargin + CWCardContentInset), 0);
+        MAX(width - 2 * (CWCardGlowMargin + CWCardContentInset) - CWCardIconSize - CWCardSpacing, 0);
 
     [self layoutSubtreeIfNeeded];
     // 用布局后的真实宽度修正一次，避免估算偏差影响换行。

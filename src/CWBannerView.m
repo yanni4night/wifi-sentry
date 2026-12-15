@@ -1,5 +1,7 @@
 #import "CWBannerView.h"
 
+#import "CWToneStyle.h"
+
 static const CGFloat CWBannerHorizontalMargin = 16;
 static const CGFloat CWBannerVerticalMargin = 10;
 static const CGFloat CWBannerMinimumHeight = 48;
@@ -7,62 +9,35 @@ static const CGFloat CWBannerBottomBorderHeight = 2;
 static const CGFloat CWBannerIconSize = 18;
 static const CGFloat CWBannerSpacing = 10;
 
-static NSColor *CWBannerBackgroundColor(void) {
-    return [NSColor colorWithSRGBRed:0x4A / 255.0 green:0x0E / 255.0 blue:0x0E / 255.0 alpha:1.0];
-}
-
-static NSColor *CWBannerAccentColor(void) {
-    return [NSColor colorWithSRGBRed:0.93 green:0.20 blue:0.20 alpha:1.0];
-}
-
 @interface CWBannerView ()
-@property (nonatomic, strong) NSTextField *titleLabel;
-@property (nonatomic, strong) NSTextField *ssidLabel;
 @property (nonatomic, strong) NSTextField *messageLabel;
+@property (nonatomic) CWTone tone;
 @end
 
 @implementation CWBannerView
 
-- (instancetype)initWithSSID:(NSString *)ssid message:(NSString *)message {
+- (instancetype)initWithMessage:(NSString *)message tone:(CWTone)tone {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        [self buildSubviewsWithSSID:ssid message:message];
+        _tone = tone;
+        [self buildSubviewsWithMessage:message];
     }
     return self;
 }
 
-- (void)buildSubviewsWithSSID:(NSString *)ssid message:(NSString *)message {
+- (void)buildSubviewsWithMessage:(NSString *)message {
+    NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
+
     NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSZeroRect];
     iconView.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
-                               accessibilityDescription:@"网络安全警告"];
-    iconView.contentTintColor = CWBannerAccentColor();
+                               accessibilityDescription:@"警告"];
+    iconView.contentTintColor = accent;
     iconView.imageScaling = NSImageScaleProportionallyDown;
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
 
-    NSTextField *titleLabel = [NSTextField labelWithString:@"网络安全警告"];
-    titleLabel.font = [NSFont boldSystemFontOfSize:14];
-    titleLabel.textColor = NSColor.whiteColor;
-    titleLabel.lineBreakMode = NSLineBreakByClipping;
-    [titleLabel setContentHuggingPriority:NSLayoutPriorityRequired
-                          forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [titleLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
-    self.titleLabel = titleLabel;
-
-    NSTextField *ssidLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"当前网络：%@", ssid]];
-    ssidLabel.font = [NSFont systemFontOfSize:12];
-    ssidLabel.textColor = [NSColor.whiteColor colorWithAlphaComponent:0.85];
-    ssidLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    [ssidLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh
-                         forOrientation:NSLayoutConstraintOrientationHorizontal];
-    // SSID 优先完整显示：只有正文可以比它先被压缩。
-    [ssidLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh + 1
-                                       forOrientation:NSLayoutConstraintOrientationHorizontal];
-    self.ssidLabel = ssidLabel;
-
     NSTextField *messageLabel = [NSTextField wrappingLabelWithString:message];
-    messageLabel.font = [NSFont systemFontOfSize:12];
+    messageLabel.font = [NSFont systemFontOfSize:13];
     messageLabel.textColor = NSColor.whiteColor;
     messageLabel.maximumNumberOfLines = 2;
     messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
@@ -72,7 +47,7 @@ static NSColor *CWBannerAccentColor(void) {
                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.messageLabel = messageLabel;
 
-    NSStackView *stack = [NSStackView stackViewWithViews:@[iconView, titleLabel, ssidLabel, messageLabel]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[iconView, messageLabel]];
     stack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     stack.alignment = NSLayoutAttributeCenterY;
     stack.spacing = CWBannerSpacing;
@@ -96,10 +71,10 @@ static NSColor *CWBannerAccentColor(void) {
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [CWBannerBackgroundColor() setFill];
+    [[CWToneStyle backgroundColorForTone:self.tone] setFill];
     NSRectFill(self.bounds);
 
-    [CWBannerAccentColor() setFill];
+    [[CWToneStyle accentColorForTone:self.tone] setFill];
     NSRectFill(NSMakeRect(0, NSHeight(self.bounds) - CWBannerBottomBorderHeight,
                           NSWidth(self.bounds), CWBannerBottomBorderHeight));
 }
@@ -113,10 +88,7 @@ static NSColor *CWBannerAccentColor(void) {
     widthConstraint.active = YES;
 
     // 先按固定元素宽度估算正文可用宽度，让换行标签参与高度计算。
-    CGFloat fixedWidth = 2 * CWBannerHorizontalMargin + CWBannerIconSize
-        + self.titleLabel.intrinsicContentSize.width
-        + self.ssidLabel.intrinsicContentSize.width
-        + 3 * CWBannerSpacing;
+    CGFloat fixedWidth = 2 * CWBannerHorizontalMargin + CWBannerIconSize + CWBannerSpacing;
     self.messageLabel.preferredMaxLayoutWidth = MAX(width - fixedWidth, 0);
 
     [self layoutSubtreeIfNeeded];

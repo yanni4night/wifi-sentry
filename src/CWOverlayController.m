@@ -133,8 +133,8 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
         return nil;
     }
 
-    CWBannerView *banner = [[CWBannerView alloc] initWithSSID:_lastSSID ?: @""
-                                                      message:_lastMessage ?: @""];
+    CWBannerView *banner = [[CWBannerView alloc] initWithMessage:_lastMessage ?: @""
+                                                           tone:_lastTone];
     CGFloat height = [banner fittingHeightForWidth:width];
     NSRect frame = NSMakeRect(NSMinX(visibleFrame), NSMaxY(visibleFrame) - height, width, height);
 
@@ -159,8 +159,8 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     }
     CGFloat cardWidth = MIN(420, availableWidth);
 
-    CWCardView *card = [[CWCardView alloc] initWithSSID:_lastSSID ?: @""
-                                                message:_lastMessage ?: @""];
+    CWCardView *card = [[CWCardView alloc] initWithMessage:_lastMessage ?: @""
+                                                      tone:_lastTone];
     CGFloat cardHeight = [card fittingHeightForWidth:cardWidth];
 
     // 视图四周有透明发光边距：窗口相应外扩，可见卡片仍距 visibleFrame 顶边/右边 16pt。
@@ -184,9 +184,9 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
         return nil;
     }
 
-    // 面板覆盖整块屏幕；红边与警示牌由视图沿 visibleFrame 绘制，不压菜单栏/Dock。
-    CWBorderView *border = [[CWBorderView alloc] initWithSSID:_lastSSID ?: @""
-                                                      message:_lastMessage ?: @""];
+    // 面板覆盖整块屏幕；描边与警示牌由视图沿 visibleFrame 绘制，不压菜单栏/Dock。
+    CWBorderView *border = [[CWBorderView alloc] initWithMessage:_lastMessage ?: @""
+                                                           tone:_lastTone];
     NSPanel *panel = CWCreateOverlayPanel(frame);
     border.frame = NSMakeRect(0, 0, NSWidth(frame), NSHeight(frame));
     border.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
