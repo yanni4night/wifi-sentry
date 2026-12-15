@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 
 #import "CWBannerView.h"
+#import "CWBorderView.h"
 #import "CWCardView.h"
 
 static NSPanel *CWCreateOverlayPanel(NSRect frame) {
@@ -108,8 +109,16 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
             [_panels addObject:panel];
             [panel orderFrontRegardless];
         }
+    } else if (_lastMode == CWOverlayModeBorder) {
+        for (NSScreen *screen in NSScreen.screens) {
+            NSPanel *panel = [self borderPanelForScreen:screen];
+            if (panel == nil) {
+                continue;
+            }
+            [_panels addObject:panel];
+            [panel orderFrontRegardless];
+        }
     }
-    // border 样式由后续任务加入。
 
     self.isShowingWarning = _panels.count > 0;
 }
@@ -163,6 +172,22 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     card.frame = NSMakeRect(0, 0, width, height);
     card.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     panel.contentView = card;
+    return panel;
+}
+
+- (NSPanel *)borderPanelForScreen:(NSScreen *)screen {
+    NSRect frame = screen.frame;
+    if (NSIsEmptyRect(frame)) {
+        return nil;
+    }
+
+    // 面板覆盖整块屏幕；红边与警示牌由视图沿 visibleFrame 绘制，不压菜单栏/Dock。
+    CWBorderView *border = [[CWBorderView alloc] initWithSSID:_lastSSID ?: @""
+                                                      message:_lastMessage ?: @""];
+    NSPanel *panel = CWCreateOverlayPanel(frame);
+    border.frame = NSMakeRect(0, 0, NSWidth(frame), NSHeight(frame));
+    border.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    panel.contentView = border;
     return panel;
 }
 
