@@ -1,0 +1,149 @@
+# WiFi Sentry v2 设计（可配置文案与色调、项目更名、开源文档）
+
+日期：2026-12-15
+状态：待用户确认
+前序设计：`2026-12-15-corp-wifi-warn-design.md`（v1，已实现）
+
+## 1. 意图与原因
+
+v1 是一个“命中公司 Wi‑Fi 时持续显示网络安全警告”的菜单栏工具。用户现在希望它更通用：**警告上显示的所有文案都可配置**，不一定用于网络安全提醒；可以维护多条文案（支持 `{WIFI_NAME}` 占位），每个受监控的 Wi‑Fi 绑定其中一条，并选择提醒的色调（不一定是红色）。
+
+同时，项目要从临时的 `corp-wifi-warn` 正式更名为 **WiFi Sentry**，补齐开源所需的双语用户 README、开发文档、AGENTS.md 与合适截图，并让构建产物兼容 Intel 与 Apple Silicon。
+
+## 2. 目标
+
+- 文案库：设置界面可增删改多条文案；每条支持 `{WIFI_NAME}` 占位符。
+- 每个受监控 Wi‑Fi 必须选择一条文案和一种色调。
+- 警告显示内容 = 渲染后的文案（`{WIFI_NAME}` 替换为当前 SSID），不再有固定的“网络安全警告”标题和单独 SSID 行。
+- 色调使用固定预设调色板，非任意取色器。
+- v1 配置自动迁移到 v2。
+- 项目更名：目录、分支、Bundle ID、可执行文件、显示名、配置目录、文档同步更新。
+- 构建产物为 x86_64 + arm64 通用二进制（默认）。
+- 文档：`.gitignore`、`AGENTS.md`、`README.md`（中文，用户向）、`README_EN.md`（英文，用户向）、`DEVELOP.md`（中文，开发向），README 带虚构数据截图。
+- 保持 v1 的全部安全约束与自动化测试通过。
+
+## 3. 非目标
+
+- 不做任意颜色取色器或每文案独立色调。
+- 不做 UI 多语言（README 双语，界面仍为中文）。
+- 不迁移旧配置目录（项目尚无真实用户）。
+- 不重写 git 历史（现有提交的作者/提交者已是 `yanni4night <yanni4night>`）。
+- 不推送远端（用户自行设置 remote）。
+- 不做应用公证或 App Store 分发。
+
+## 4. 反目标（出现即失败）
+
+- 截图、文档或示例配置泄露真实 SSID、主机名、用户名等隐私。
+- 警告中出现未替换的 `{WIFI_NAME}`、空文案或空白的警告主体。
+- 删除文案后网络引用悬空，或警告因数据问题无法显示。
+- 通用二进制只有一个架构，或 arm64 切片无法链接。
+- 任一安全约束回退：网络请求 API、定位权限、shell、非系统依赖。
+
+## 5. 约束
+
+- macOS 13+；Objective‑C + AppKit；`clang`；无第三方依赖。
+- 不发起网络连接；不申请定位权限；不使用 shell；外部命令仅 `/usr/sbin/networksetup`。
+- 配置 `~/Library/Application Support/WiFiSentry/config.json`，文件 `0600`、目录 `0700`。
+- `LSUIElement=true`，无 Dock 图标。
+- 界面中文；README 中英双语；DEVELOP.md 中文。
+- 本机为 x86_64：arm64 只能交叉编译验证，无法在本机运行。
+
+## 6. 方案与取舍
+
+| 决策点 | 备选 | 选择与理由 |
+|---|---|---|
+| 文案组织 | 每网络内嵌文案 vs 文案库 + 引用 | **文案库 + 引用**：用户明确要“配置多条文案”，库可复用；代价是删除时要处理引用（见 §7） |
+| 色调 | 任意取色器 vs 固定预设 | **固定预设**：警告必须保证白字可读性与深浅搭配，任意色难以保证对比度 |
+| 警告文字构成 | 模板即全部文字 vs 保留固定标题 + SSID 行 | **模板即全部文字**：最通用，既能做安全提醒也能做普通提醒；SSID 由模板自行使用 `{WIFI_NAME}` |
+| 架构 | 仅主机架构 vs 通用二进制 | **通用二进制**：开源分发需要覆盖 Intel 与 Apple Silicon；已在本机验证双架构可链接 |
+| 历史作者 | 重写 vs 保留 | **保留**：`git log` 显示作者与提交者均已正确，重写只有风险没有收益 |
+
+## 7. 数据模型（配置 v2）
+
+```json
+{
+  "version": 2,
+  "mode": "banner",
+  "messages": [
+    { "id": "6F1C2A9E-4B1D-4A55-9B0E-2D0C3A1B5E77",
+      "text": "当前网络 {WIFI_NAME}：请勿登录个人账号、传输敏感资料或进行敏感操作。" }
+  ],
+  "networks": [
+    { "ssid": "Studio-WiFi", "messageID": "6F1C2A9E-4B1D-4A55-9B0E-2D0C3A1B5E77", "tone": "red" }
+  ]
+}
+```
+
+规则：
+- **`mode` 保持在顶层**（`banner` / `card` / `border`），与 v1 相同；迁移时保留 v1 的值，缺失或非法时回退 `banner`。
+- **迁移**：`version == 1` 时，创建一条默认文案（上例文本），每个旧网络转为 `{ssid, 默认文案, red}`；保留 `mode`；保存为 v2。v1 的自定义 `message` 字段不迁移（其语义已被文案库取代）。
+- **清洗**（加载时）：`messages` 去掉空文本与重复 id；为空时生成默认文案。`networks` 去掉空 SSID 与重复 SSID（保留首次出现的首尾空格）。`messageID` 不存在时回退到第一条文案；`tone` 非法时回退 `red`。
+- **色调枚举**：`red`、`orange`、`amber`、`blue`、`purple`、`green`、`graphite`。每种色调定义强调色 + 深色背景，正文统一为高对比白字。建议色值：red `#FF453A`/`#2B0B0B`，orange `#FF9F0A`/`#2B1606`，amber `#FFD60A`/`#2B2306`，blue `#0A84FF`/`#06182B`，purple `#BF5AF2`/`#1E062B`，green `#30D158`/`#062B10`，graphite `#8E8E93`/`#1C1C1E`。
+- **文案校验**：非空（非纯空白），长度 ≤200（`NSString.length`）。占位符替换：所有 `{WIFI_NAME}` → 当前 SSID；未知花括号原样保留；模板不含占位符时就不显示 SSID（用户的选择）。
+- **至少一条文案**；正在被任何网络使用的文案**不可删除**（UI 阻止并提示先修改引用网络）。
+- 新增网络默认使用第一条文案与 `red`。
+
+## 8. 界面变化
+
+设置窗口：
+- 新增“文案”区：文案列表（单选一行）、多行编辑框、`添加`/`删除`、`{WIFI_NAME}` 说明、`N / 200` 计数与校验提示。
+- “受监控的 Wi‑Fi”每行变为：SSID 标签 + 文案下拉 + 色调下拉（含色块）+ `删除`。
+- 其余区段（状态、警告样式、启动、隐私）保持。
+
+警告覆盖层（三种样式一致）：
+- 主文本 = 渲染后的文案；不再显示固定标题与独立 SSID 行。
+- 色调决定图标、描边/强调条、背景深色底；正文白色。
+- 图标仍为警告三角（通用提醒语义），颜色随色调。
+
+## 9. 更名
+
+| 项目 | 旧 | 新 |
+|---|---|---|
+| 目录 | `corp-wifi-warn` | `wifi-sentry` |
+| 分支 | `feature/corp-wifi-warn` | `feature/wifi-sentry` |
+| Bundle ID | `com.example.CorpWiFiWarn` | `com.yanni4night.WiFiSentry` |
+| 可执行文件 / CFBundleName | `CorpWiFiWarn` | `WiFiSentry` |
+| 显示名 | `WiFi 警示` | `WiFi 哨兵` |
+| 配置目录 | `~/Library/Application Support/CorpWiFiWarn` | `~/Library/Application Support/WiFiSentry` |
+
+显示名改为“WiFi 哨兵”与英文名对齐，是我的决定，可被推翻。目录改名后需把当前会话工作目录切到新路径。
+
+## 10. 通用二进制
+
+- Makefile：`ARCHS ?= x86_64 arm64`，编译时对每个架构追加 `-arch`；`make build` 默认产出 fat binary。
+- `lipo -info` 应显示 `x86_64 arm64`；`codesign` 对 fat binary 有效。
+- `make test` 只用宿主架构编译运行（测试无需通用）。
+- 已验证：本机用当前源码双架构链接成功；arm64 切片无法在本机运行，只能保证编译链接通过与 macOS 13 支持范围。
+- 体积约为单架构的两倍，可接受。
+
+## 11. 文档
+
+- `.gitignore`：`build/`、`dist/`、`.DS_Store`、`.superpowers/`、`*.dSYM`、`.vscode/`、`.idea/`、`xcuserdata/`。
+- `LICENSE`：MIT（用户决定），版权行 `Copyright (c) 2026 yanni4night`；README 中英双语各含“许可证”小节。
+- `AGENTS.md`（中文）：项目定位、构建/测试命令、代码约定、禁止事项（网络 API、定位、shell、第三方依赖）、文档索引。
+- `README.md`（中文，用户向）：简介、截图、安装/构建、使用（名单、文案、色调、登录项）、隐私与安全、已知限制。
+- `README_EN.md`（英文，用户向）：同上英文版。
+- `DEVELOP.md`（中文，开发向）：架构与文件职责、配置模型、构建与通用二进制、测试、截图生成、发布、SDD 设计/计划索引、贡献约定。
+- **截图**：`make screenshots` 用离屏渲染工具（`tools/screenshots.m`）以虚构数据生成，保存到 `docs/images/`；虚构 SSID 固定为 `Studio-WiFi`，绝不读取真实网络。截图至少覆盖：三种警告样式（含非红色调）、设置窗口文案区与网络区。工具不进入应用产物。
+
+## 12. Git 历史与远端
+
+- 现有 16 个提交的 author 与 committer 均为 `yanni4night <yanni4night>`，本地与全局配置一致：无需重写历史。
+- 不设置、不推送远端；用户自行配置。
+
+## 13. 验证
+
+- `make test` 全绿（含新增的配置迁移/清洗、文案渲染、色调映射测试）。
+- `make build` 后 `lipo -info` 显示双架构；`codesign` 有效。
+- 手动：v1→v2 迁移、文案增删改、使用中文案删除被阻止、每个网络文案/色调即时生效、三种样式 × 多色调显示、多显示器覆盖。
+- `make screenshots` 生成的图片人工检查：不含真实 SSID/主机信息。
+- 安全审计重跑（无网络 API、无 shell、无定位、Info.plist 无隐私键）。
+- 视觉与交互项（全屏、Mission Control、点击穿透、登录项批准）仍需人工验收。
+
+## 14. 留给实现者的决定
+
+- 设置窗口具体布局、控件间距与色调色值的最终微调。
+- 截图工具的具体渲染方式与图片尺寸。
+- README/AGENTS/DEVELOP 的具体措辞与章节顺序。
+- 迁移实现的细节（例如是否在加载时立即回写 v2）。
+- 其余未提及的实现细节，以最小复杂度为准。
