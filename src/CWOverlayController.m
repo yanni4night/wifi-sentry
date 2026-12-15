@@ -34,7 +34,6 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
 @implementation CWOverlayController {
     NSMutableArray<NSPanel *> *_panels;
     NSString *_lastRefreshKey;
-    NSString *_lastSSID;
     NSString *_lastMessage;
     CWTone _lastTone;
     CWOverlayMode _lastMode;
@@ -65,14 +64,15 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
         return;
     }
 
-    NSString *refreshKey = [NSString stringWithFormat:@"%ld|%@|%@|%ld",
-                            (long)mode, ssid, message, (long)tone];
+    // 字段带长度前缀，避免 SSID/文案里的分隔符造成不同组合生成相同 key。
+    NSString *refreshKey = [NSString stringWithFormat:@"%ld|%lu:%@|%lu:%@|%ld",
+                            (long)mode, (unsigned long)ssid.length, ssid,
+                            (unsigned long)message.length, message, (long)tone];
     if (_panels.count > 0 && [refreshKey isEqualToString:_lastRefreshKey]) {
         return;
     }
 
     _lastRefreshKey = refreshKey;
-    _lastSSID = ssid;
     _lastMessage = message;
     _lastTone = tone;
     _lastMode = mode;
@@ -83,7 +83,6 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     [self removeAllPanels];
     self.isShowingWarning = NO;
     _lastRefreshKey = nil;
-    _lastSSID = nil;
     _lastMessage = nil;
     _lastTone = CWToneRed;
     _lastMode = (CWOverlayMode)-1;
