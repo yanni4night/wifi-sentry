@@ -19,6 +19,7 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 ├── Makefile              构建、测试、截图、安装目标
 ├── Info.plist            Bundle 身份与 LSUIElement 等元数据
 ├── src/                  应用与纯逻辑源码
+├── resources/            应用图标源文件与生成的 AppIcon.icns
 ├── tests/                自建测试运行器与测试套件
 ├── tools/screenshots.m   文档截图的离屏渲染工具（不进入应用产物）
 ├── docs/images/          README 使用的虚构数据截图
@@ -127,9 +128,10 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 ## 构建
 
 ```bash
-make build      # 应用通用二进制 + Info.plist + ad-hoc 签名 → dist/WiFiSentry.app
+make build      # 应用通用二进制 + Info.plist + 图标 + ad-hoc 签名 → dist/WiFiSentry.app
 make run        # build 后 open
 make install    # build 后复制到 /Applications 并打开
+make icon       # 从 resources/AppIcon-1024.png 重新生成 AppIcon.icns
 make clean      # 删除 build/ 与 dist/
 ```
 
