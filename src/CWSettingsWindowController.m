@@ -3,12 +3,12 @@
 #import <AppKit/AppKit.h>
 
 #import "CWLoginItemManager.h"
+#import "CWMessageEditorView.h"
 
 static const CGFloat CWSettingsWindowWidth = 560;
 static const CGFloat CWSettingsWindowHeight = 720;
 static const CGFloat CWSettingsHorizontalMargin = 20;
 static const CGFloat CWNetworkListHeight = 110;
-static const CGFloat CWMessageEditorHeight = 80;
 static const CGFloat CWNetworkListRowInset = 8;
 
 // 滚动视图的文档视图需要从顶部开始排布，NSView 默认坐标原点在左下角。
@@ -21,7 +21,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 }
 @end
 
-@interface CWSettingsWindowController () <NSWindowDelegate, NSTextViewDelegate>
+@interface CWSettingsWindowController () <NSWindowDelegate>
 @end
 
 @implementation CWSettingsWindowController {
@@ -41,10 +41,9 @@ static const CGFloat CWNetworkListRowInset = 8;
     NSTextField *_networkField;
     NSButton *_addCurrentNetworkButton;
 
+    CWMessageEditorView *_messageEditorView;
+
     NSSegmentedControl *_modeControl;
-    NSTextView *_messageTextView;
-    NSTextField *_messageCountLabel;
-    NSTextField *_messageErrorLabel;
 
     NSButton *_loginItemCheckbox;
     NSTextField *_loginItemHintLabel;
@@ -128,6 +127,7 @@ static const CGFloat CWNetworkListRowInset = 8;
     ]];
 
     [self addStatusSectionToStack:stack];
+    [self addMessagesSectionToStack:stack];
     [self addNetworksSectionToStack:stack];
     [self addDisplaySectionToStack:stack];
     [self addLoginItemSectionToStack:stack];
@@ -209,6 +209,19 @@ static const CGFloat CWNetworkListRowInset = 8;
     [section addArrangedSubview:_retryButton];
 }
 
+- (void)addMessagesSectionToStack:(NSStackView *)root {
+    NSStackView *section = [self sectionInStack:root title:@"文案"];
+
+    _messageEditorView = [[CWMessageEditorView alloc] initWithMessages:_config.messages
+                                                     inUseMessageIDs:[self inUseMessageIDs]];
+    __weak typeof(self) weakSelf = self;
+    _messageEditorView.onMessagesChanged = ^(NSArray<CWMessage *> *messages) {
+        [weakSelf commitMessages:messages];
+    };
+    [section addArrangedSubview:_messageEditorView];
+    [_messageEditorView.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
+}
+
 - (void)addNetworksSectionToStack:(NSStackView *)root {
     NSStackView *section = [self sectionInStack:root title:@"受监控的 Wi-Fi"];
 
@@ -270,41 +283,6 @@ static const CGFloat CWNetworkListRowInset = 8;
     _modeControl.translatesAutoresizingMaskIntoConstraints = NO;
     [section addArrangedSubview:_modeControl];
     [_modeControl.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
-
-    NSTextField *messageTitle = [self singleLineLabel:@"警示语"];
-    [section addArrangedSubview:messageTitle];
-
-    _messageTextView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 300, CWMessageEditorHeight)];
-    _messageTextView.font = [NSFont systemFontOfSize:13];
-    _messageTextView.delegate = self;
-    _messageTextView.richText = NO;
-    _messageTextView.allowsUndo = YES;
-    _messageTextView.autoresizingMask = NSViewWidthSizable;
-    _messageTextView.minSize = NSMakeSize(0, CWMessageEditorHeight);
-    _messageTextView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-    _messageTextView.verticallyResizable = YES;
-    _messageTextView.horizontallyResizable = NO;
-    _messageTextView.textContainer.widthTracksTextView = YES;
-    _messageTextView.textContainer.containerSize = NSMakeSize(0, CGFLOAT_MAX);
-
-    NSScrollView *messageScrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    messageScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    messageScrollView.hasVerticalScroller = YES;
-    messageScrollView.autohidesScrollers = YES;
-    messageScrollView.borderType = NSBezelBorder;
-    messageScrollView.documentView = _messageTextView;
-    [section addArrangedSubview:messageScrollView];
-    [messageScrollView.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
-    [messageScrollView.heightAnchor constraintEqualToConstant:CWMessageEditorHeight].active = YES;
-
-    _messageCountLabel = [self singleLineLabel:@""];
-    _messageCountLabel.textColor = NSColor.secondaryLabelColor;
-    [section addArrangedSubview:_messageCountLabel];
-
-    _messageErrorLabel = [self singleLineLabel:@"警示语不能为空"];
-    _messageErrorLabel.textColor = NSColor.systemRedColor;
-    _messageErrorLabel.hidden = YES;
-    [section addArrangedSubview:_messageErrorLabel];
 }
 
 - (void)addLoginItemSectionToStack:(NSStackView *)root {
@@ -346,13 +324,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 
 - (void)reloadControlsFromConfig {
     _modeControl.selectedSegment = _config.mode;
-    NSString *messageText = _config.messages.firstObject.text ?: @"";
-    if (![_messageTextView.string isEqualToString:messageText]) {
-        _messageTextView.string = messageText;
-        _messageTextView.font = [NSFont systemFontOfSize:13];
-    }
-    _messageErrorLabel.hidden = YES;
-    [self updateMessageCount];
+    [self updateMessageEditor];
     [self rebuildNetworkList];
     [self updateStatusSection];
     [self updateAddCurrentNetworkButton];
@@ -389,6 +361,31 @@ static const CGFloat CWNetworkListRowInset = 8;
         return;
     }
     CWConfig *config = [self configWithNetworks:networks mode:_config.mode messages:_config.messages];
+    [self commitConfig:config];
+}
+
+#pragma mark - Messages
+
+- (NSSet<NSString *> *)inUseMessageIDs {
+    NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
+    for (CWNetworkEntry *entry in _config.networks) {
+        [identifiers addObject:entry.messageID];
+    }
+    return identifiers;
+}
+
+- (void)updateMessageEditor {
+    [_messageEditorView updateMessages:_config.messages inUseMessageIDs:[self inUseMessageIDs]];
+}
+
+- (void)commitMessages:(NSArray<CWMessage *> *)messages {
+    if ([messages isEqualToArray:_config.messages]) {
+        return;
+    }
+    CWConfig *config = [self configWithNetworks:_config.networks mode:_config.mode messages:messages];
+    // 保存成功后 reloadControlsFromConfig 会刷新文案区与网络行
+    //（Task 5 将把 rebuildNetworkList 换成 rebuildNetworkRows），并通知 delegate；
+    // 保存失败则回滚到磁盘上的配置。
     [self commitConfig:config];
 }
 
@@ -479,76 +476,6 @@ static const CGFloat CWNetworkListRowInset = 8;
         return;
     }
     [self commitConfig:[self configWithNetworks:_config.networks mode:mode messages:_config.messages]];
-}
-
-- (NSArray<CWMessage *> *)messagesByReplacingFirstText:(NSString *)text {
-    CWMessage *first = _config.messages.firstObject;
-    if (first == nil) {
-        return @[[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString text:text]];
-    }
-    NSMutableArray<CWMessage *> *messages = [_config.messages mutableCopy];
-    messages[0] = [CWMessage messageWithIdentifier:first.identifier text:text];
-    return messages;
-}
-
-- (void)updateMessageCount {
-    [self updateMessageCountForLength:_messageTextView.string.length];
-}
-
-- (void)updateMessageCountForLength:(NSUInteger)length {
-    _messageCountLabel.stringValue = [NSString stringWithFormat:@"%lu / %lu",
-                                      (unsigned long)length,
-                                      (unsigned long)CWMaxMessageTextLength];
-}
-
-- (BOOL)textView:(NSTextView *)textView
-    shouldChangeTextInRange:(NSRange)affectedCharRange
-    replacementString:(NSString *)replacementString {
-    if (textView != _messageTextView) {
-        return YES;
-    }
-    NSUInteger newLength = textView.string.length - affectedCharRange.length + replacementString.length;
-    if (newLength <= CWMaxMessageTextLength) {
-        return YES;
-    }
-    // 超限时拒绝整段输入（而不是静默截断），并复用提示区域说明原因。
-    NSBeep();
-    _messageErrorLabel.stringValue = [NSString stringWithFormat:@"最多 %lu 字",
-                                      (unsigned long)CWMaxMessageTextLength];
-    _messageErrorLabel.hidden = NO;
-    return NO;
-}
-
-- (void)textDidChange:(NSNotification *)notification {
-    if (notification.object != _messageTextView) {
-        return;
-    }
-
-    NSString *text = _messageTextView.string;
-    [self updateMessageCountForLength:text.length];
-
-    if (!CWIsValidMessageText(text)) {
-        _messageErrorLabel.stringValue = @"警示语不能为空";
-        _messageErrorLabel.hidden = NO;
-        return;
-    }
-    _messageErrorLabel.hidden = YES;
-
-    if ([text isEqualToString:_config.messages.firstObject.text]) {
-        return;
-    }
-
-    CWConfig *config = [self configWithNetworks:_config.networks
-                                          mode:_config.mode
-                                      messages:[self messagesByReplacingFirstText:text]];
-    NSError *error = nil;
-    if (![_configStore saveConfig:config error:&error]) {
-        [self presentSaveError:error];
-        [self rollbackToStoredConfig];
-        return;
-    }
-    _config = config;
-    [self.delegate settingsController:self didChangeConfig:_config];
 }
 
 #pragma mark - Status
