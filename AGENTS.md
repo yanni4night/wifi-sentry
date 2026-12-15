@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-WiFiSentry 是一个 macOS 菜单栏 Wi‑Fi 提醒应用：当连接开放或不安全的 Wi‑Fi 网络时，以横幅、卡片或边框样式弹出提醒并播放提示音。使用 Objective‑C + AppKit 编写，无第三方依赖。
+WiFiSentry 是一个 macOS 菜单栏 Wi‑Fi 提醒应用：当连接受监控或开放/不安全的 Wi‑Fi 网络时，在所有屏幕的常驻置顶覆盖层上显示提醒（横幅、卡片或屏幕描边三种样式）。使用 Objective‑C + AppKit 编写，无第三方依赖。
 
 ## 常用命令
 
