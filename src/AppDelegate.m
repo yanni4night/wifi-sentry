@@ -76,7 +76,7 @@
     NSString *message = nil;
     CWTone tone = CWToneRed;
     if (selection != nil) {
-        message = CWRenderMessage(selection.messageTemplate, _state.ssid ?: @"");
+        message = CWRenderWarningMessage(selection.messageTemplate, _state.ssid);
         tone = selection.tone;
     }
     [_overlay updateWithSSID:_state.ssid message:message tone:tone mode:_config.mode];

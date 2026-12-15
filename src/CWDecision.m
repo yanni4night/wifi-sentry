@@ -271,6 +271,16 @@ NSString *CWRenderMessage(NSString *template, NSString *ssid) {
     return [text stringByReplacingOccurrencesOfString:@"{WIFI_NAME}" withString:ssid ?: @""];
 }
 
+NSString *CWRenderWarningMessage(NSString *template, NSString *ssid) {
+    NSString *name = ssid ?: @"";
+    NSString *rendered = CWRenderMessage(template, name);
+    NSString *trimmed = [rendered stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) {
+        return CWRenderMessage(CWDefaultMessageText, name);
+    }
+    return rendered;
+}
+
 BOOL CWIsValidMessageText(NSString * _Nullable text) {
     if (text == nil) {
         return NO;

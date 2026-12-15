@@ -57,6 +57,19 @@ static void testRendersWiFiNamePlaceholder(void) {
     CWAssertEqualObjects(CWRenderMessage(@"网络 {WIFI_NAME}", @"A$\\{B}"), @"网络 A$\\{B}");
 }
 
+static void testWarningMessageFallsBackWhenRenderedTextIsBlank(void) {
+    // 隐藏网络（空 SSID）下，只含占位符的文案会渲染为空：警告正文必须回退到默认文案。
+    CWAssertEqualObjects(CWRenderWarningMessage(@"{WIFI_NAME}", @""),
+                         CWRenderMessage(CWDefaultMessageText, @""));
+    CWAssertEqualObjects(CWRenderWarningMessage(@"  \n", @""),
+                         CWRenderMessage(CWDefaultMessageText, @""));
+    CWAssertTrue(CWRenderWarningMessage(@"{WIFI_NAME}", @"").length > 0);
+    // SSID 非空时正常渲染，不触发回退。
+    CWAssertEqualObjects(CWRenderWarningMessage(@"{WIFI_NAME}", @"Studio-WiFi"), @"Studio-WiFi");
+    CWAssertEqualObjects(CWRenderWarningMessage(@"网络 {WIFI_NAME} 请注意", @"Corp-WiFi"),
+                         @"网络 Corp-WiFi 请注意");
+}
+
 static void testMessageTextValidation(void) {
     CWAssertTrue(!CWIsValidMessageText(nil));
     CWAssertTrue(!CWIsValidMessageText(@"   \n\t"));
@@ -192,6 +205,7 @@ void CWRunDecisionTests(void) {
     testUnrecognizedOutputIsUnavailable();
     testEmptyOutputIsUnavailable();
     testRendersWiFiNamePlaceholder();
+    testWarningMessageFallsBackWhenRenderedTextIsBlank();
     testMessageTextValidation();
     testToneStringRoundTrip();
     testMatchingUsesExactCaseSensitiveSSID();

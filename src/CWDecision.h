@@ -87,6 +87,8 @@ CWWarningSelection * _Nullable CWSelectWarning(CWWiFiState *state,
                                                CWOpenNetworkRule *openRule);
 
 NSString *CWRenderMessage(NSString *template, NSString *ssid);
+/// 渲染警告正文：结果去掉空白后为空时（例如文案只有 {WIFI_NAME} 而网络名为空），回退到默认文案。
+NSString *CWRenderWarningMessage(NSString *template, NSString *ssid);
 BOOL CWIsValidMessageText(NSString * _Nullable text);
 NSString *CWToneToString(CWTone tone);
 BOOL CWToneFromString(NSString *string, CWTone *outTone);
