@@ -313,6 +313,7 @@ static const CGFloat CWNetworkListRowInset = 8;
     _loginItemCheckbox = [NSButton checkboxWithTitle:@"登录时自动启动"
                                              target:self
                                              action:@selector(loginItemCheckboxPressed:)];
+    _loginItemCheckbox.allowsMixedState = YES;
     [section addArrangedSubview:_loginItemCheckbox];
 
     _loginItemHintLabel = [self wrappingLabel:@"已登记，等待在“系统设置 > 通用 > 登录项”中批准。"];
