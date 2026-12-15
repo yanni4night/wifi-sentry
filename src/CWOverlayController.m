@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 
 #import "CWBannerView.h"
+#import "CWCardView.h"
 
 static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
@@ -98,8 +99,17 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
             [_panels addObject:panel];
             [panel orderFrontRegardless];
         }
+    } else if (_lastMode == CWOverlayModeCard) {
+        for (NSScreen *screen in NSScreen.screens) {
+            NSPanel *panel = [self cardPanelForScreen:screen];
+            if (panel == nil) {
+                continue;
+            }
+            [_panels addObject:panel];
+            [panel orderFrontRegardless];
+        }
     }
-    // card / border 两种样式由后续任务加入。
+    // border 样式由后续任务加入。
 
     self.isShowingWarning = _panels.count > 0;
 }
@@ -126,6 +136,33 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
         [banner.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
     ]];
     panel.contentView = container;
+    return panel;
+}
+
+- (NSPanel *)cardPanelForScreen:(NSScreen *)screen {
+    NSRect visibleFrame = screen.visibleFrame;
+    CGFloat availableWidth = NSWidth(visibleFrame) - 32;
+    if (availableWidth <= 0) {
+        return nil;
+    }
+    CGFloat cardWidth = MIN(420, availableWidth);
+
+    CWCardView *card = [[CWCardView alloc] initWithSSID:_lastSSID ?: @""
+                                                message:_lastMessage ?: @""];
+    CGFloat cardHeight = [card fittingHeightForWidth:cardWidth];
+
+    // 视图四周有透明发光边距：窗口相应外扩，可见卡片仍距 visibleFrame 顶边/右边 16pt。
+    CGFloat margin = CWCardView.glowMargin;
+    CGFloat width = cardWidth + 2 * margin;
+    CGFloat height = cardHeight + 2 * margin;
+    NSRect frame = NSMakeRect(NSMaxX(visibleFrame) - 16 - cardWidth - margin,
+                              NSMaxY(visibleFrame) - 16 - cardHeight - margin,
+                              width, height);
+
+    NSPanel *panel = CWCreateOverlayPanel(frame);
+    card.frame = NSMakeRect(0, 0, width, height);
+    card.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    panel.contentView = card;
     return panel;
 }
 
