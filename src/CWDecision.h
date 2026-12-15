@@ -9,12 +9,31 @@ typedef NS_ENUM(NSInteger, CWWiFiStateKind) {
     CWWiFiStateKindUnavailable,
 };
 
+typedef NS_ENUM(NSInteger, CWWiFiSecurity) {
+    CWWiFiSecurityUnknown = 0,
+    CWWiFiSecurityOpen,
+    CWWiFiSecurityWEP,
+    CWWiFiSecurityOWE,
+    CWWiFiSecurityWPA,
+    CWWiFiSecurityWPA2,
+    CWWiFiSecurityWPA3,
+    CWWiFiSecurityEnterprise,
+};
+
+NSString *CWWiFiSecurityDisplayName(CWWiFiSecurity security);
+BOOL CWSecurityIsInsecure(CWWiFiSecurity security, BOOL treatWEPAsInsecure);
+
 @interface CWWiFiState : NSObject
 @property (nonatomic, readonly) CWWiFiStateKind kind;
 @property (nonatomic, copy, readonly, nullable) NSString *ssid;
+@property (nonatomic, readonly) CWWiFiSecurity security;
 @property (nonatomic, copy, readonly) NSString *detail;
 + (instancetype)stateWithKind:(CWWiFiStateKind)kind
                         ssid:(nullable NSString *)ssid
+                      detail:(NSString *)detail;
++ (instancetype)stateWithKind:(CWWiFiStateKind)kind
+                        ssid:(nullable NSString *)ssid
+                    security:(CWWiFiSecurity)security
                       detail:(NSString *)detail;
 - (BOOL)isEqualToState:(CWWiFiState *)other;
 @end
@@ -48,6 +67,24 @@ extern NSString * const CWDefaultMessageText;
 @property (nonatomic, readonly) CWTone tone;
 + (instancetype)entryWithSSID:(NSString *)ssid messageID:(NSString *)messageID tone:(CWTone)tone;
 @end
+
+@interface CWOpenNetworkRule : NSObject
+@property (nonatomic) BOOL enabled;
+@property (nonatomic, copy) NSString *messageID;
+@property (nonatomic) CWTone tone;
+@property (nonatomic) BOOL treatWEPAsInsecure;
++ (instancetype)defaultRuleWithMessageID:(NSString *)messageID;
+@end
+
+@interface CWWarningSelection : NSObject
+@property (nonatomic, copy, readonly) NSString *messageTemplate;
+@property (nonatomic, readonly) CWTone tone;
+@end
+
+CWWarningSelection * _Nullable CWSelectWarning(CWWiFiState *state,
+                                               NSArray<CWNetworkEntry *> *networks,
+                                               NSArray<CWMessage *> *messages,
+                                               CWOpenNetworkRule *openRule);
 
 NSString *CWRenderMessage(NSString *template, NSString *ssid);
 BOOL CWIsValidMessageText(NSString * _Nullable text);

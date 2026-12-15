@@ -159,6 +159,40 @@ static void testWrongNetworksTypeIsCorrupt(void) {
     CWAssertTrue(store.lastLoadWarning.length > 0);
 }
 
+static void testOpenNetworkRuleDefaultsAndRoundTrip(void) {
+    NSURL *directory = makeTempDirectory();
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [CWConfig defaultConfig];
+    CWAssertTrue(config.openNetwork.enabled);
+    CWAssertEqualIntegers(config.openNetwork.tone, CWToneAmber);
+    CWAssertTrue(config.openNetwork.treatWEPAsInsecure);
+    CWAssertEqualObjects(config.openNetwork.messageID, config.messages[0].identifier);
+
+    config.openNetwork.enabled = NO;
+    config.openNetwork.tone = CWTonePurple;
+    config.openNetwork.treatWEPAsInsecure = NO;
+    NSError *error = nil;
+    CWAssertTrue([store saveConfig:config error:&error]);
+
+    CWConfig *loaded = [store loadConfig];
+    CWAssertTrue(!loaded.openNetwork.enabled);
+    CWAssertEqualIntegers(loaded.openNetwork.tone, CWTonePurple);
+    CWAssertTrue(!loaded.openNetwork.treatWEPAsInsecure);
+    CWAssertEqualObjects(loaded.openNetwork.messageID, loaded.messages[0].identifier);
+}
+
+static void testOpenNetworkRuleMessageFallsBackToFirstMessage(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @2,
+                 @"messages": @[@{ @"id": @"m1", @"text": @"hi" }],
+                 @"networks": @[],
+                 @"openNetwork": @{ @"enabled": @YES, @"messageID": @"gone", @"tone": @"bogus" } },
+              directory);
+    CWConfig *config = [[[CWConfigStore alloc] initWithDirectoryURL:directory] loadConfig];
+    CWAssertEqualObjects(config.openNetwork.messageID, @"m1");
+    CWAssertEqualIntegers(config.openNetwork.tone, CWToneAmber);
+}
+
 void CWRunConfigStoreTests(void) {
     testMissingConfigReturnsDefaults();
     testMigratesVersion1Config();
@@ -169,4 +203,6 @@ void CWRunConfigStoreTests(void) {
     testUnknownModeIsSanitized();
     testCorruptJSONIsBackedUp();
     testWrongNetworksTypeIsCorrupt();
+    testOpenNetworkRuleDefaultsAndRoundTrip();
+    testOpenNetworkRuleMessageFallsBackToFirstMessage();
 }

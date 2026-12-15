@@ -121,6 +121,56 @@ static void testMessageLookup(void) {
     CWAssertTrue(CWMessageWithIdentifier(messages, @"missing") == nil);
 }
 
+static void testSecurityClassification(void) {
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityOpen, NO));
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityOpen, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityWEP, NO));
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityWEP, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityWPA2, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityOWE, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityUnknown, YES));
+}
+
+static void testSelectsWarningBySSIDThenOpenRule(void) {
+    NSArray *messages = @[[CWMessage messageWithIdentifier:@"m1" text:@"默认"],
+                          [CWMessage messageWithIdentifier:@"m2" text:@"开放"]];
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:@"m2"];
+    rule.tone = CWToneAmber;
+    CWWiFiState *openState = [CWWiFiState stateWithKind:CWWiFiStateKindConnected
+                                                   ssid:@"Cafe"
+                                               security:CWWiFiSecurityOpen
+                                                 detail:@"已连接"];
+
+    CWWarningSelection *selection = CWSelectWarning(openState, @[], messages, rule);
+    CWAssertEqualObjects(selection.messageTemplate, @"开放");
+    CWAssertEqualIntegers(selection.tone, CWToneAmber);
+
+    NSArray *networks = @[[CWNetworkEntry entryWithSSID:@"Cafe" messageID:@"m1" tone:CWToneBlue]];
+    selection = CWSelectWarning(openState, networks, messages, rule);
+    CWAssertEqualObjects(selection.messageTemplate, @"默认");
+    CWAssertEqualIntegers(selection.tone, CWToneBlue);
+
+    rule.enabled = NO;
+    CWAssertTrue(CWSelectWarning(openState, @[], messages, rule) == nil);
+    rule.enabled = YES;
+
+    CWWiFiState *secureState = [CWWiFiState stateWithKind:CWWiFiStateKindConnected
+                                                    ssid:@"Home"
+                                                security:CWWiFiSecurityWPA2
+                                                  detail:@"已连接"];
+    CWAssertTrue(CWSelectWarning(secureState, @[], messages, rule) == nil);
+}
+
+static void testOpenRuleRequiresConnectedState(void) {
+    NSArray *messages = @[[CWMessage messageWithIdentifier:@"m1" text:@"x"]];
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:@"m1"];
+    CWWiFiState *offState = [CWWiFiState stateWithKind:CWWiFiStateKindWiFiOff
+                                                 ssid:nil
+                                             security:CWWiFiSecurityUnknown
+                                               detail:@"Wi-Fi 已关闭"];
+    CWAssertTrue(CWSelectWarning(offState, @[], messages, rule) == nil);
+}
+
 static void testModeStringRoundTrip(void) {
     CWOverlayMode parsed = CWOverlayModeCard;
     CWAssertTrue(CWOverlayModeFromString(CWOverlayModeToString(CWOverlayModeBanner), &parsed));
@@ -149,4 +199,7 @@ void CWRunDecisionTests(void) {
     testModelEquality();
     testMessageLookup();
     testModeStringRoundTrip();
+    testSecurityClassification();
+    testSelectsWarningBySSIDThenOpenRule();
+    testOpenRuleRequiresConnectedState();
 }

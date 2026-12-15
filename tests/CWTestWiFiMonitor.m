@@ -5,6 +5,7 @@
 @interface FakeWiFiProbe : NSObject <CWWiFiProbe>
 @property (nonatomic, copy) NSString *interfaceName;
 @property (nonatomic) BOOL powerOn;
+@property (nonatomic) CWWiFiSecurity security;
 @property (nonatomic, copy) NSString *ssidOutput; // nil 表示读取失败
 @end
 
@@ -90,10 +91,35 @@ static void testNotifiesOnlyWhenStateChanges(void) {
     CWAssertEqualObjects(monitor.state.ssid, @"Other");
 }
 
+static void testStateCarriesSecurityType(void) {
+    FakeWiFiProbe *probe = connectedProbe();
+    probe.security = CWWiFiSecurityOpen;
+    CWWiFiMonitor *monitor = [[CWWiFiMonitor alloc] initWithProbe:probe];
+    [monitor checkNow];
+    CWAssertEqualIntegers(monitor.state.security, CWWiFiSecurityOpen);
+    CWAssertEqualIntegers(monitor.security, CWWiFiSecurityOpen);
+}
+
+static void testSecurityChangeNotifiesDelegate(void) {
+    FakeWiFiProbe *probe = connectedProbe();
+    probe.security = CWWiFiSecurityWPA2;
+    CWWiFiMonitor *monitor = [[CWWiFiMonitor alloc] initWithProbe:probe];
+    StateCapturingDelegate *delegate = [StateCapturingDelegate new];
+    monitor.delegate = delegate;
+
+    [monitor checkNow];
+    probe.security = CWWiFiSecurityOpen;
+    [monitor checkNow];
+    CWAssertEqualIntegers(delegate.states.count, 2);
+    CWAssertEqualIntegers(monitor.state.security, CWWiFiSecurityOpen);
+}
+
 void CWRunWiFiMonitorTests(void) {
     testReportsConnectedState();
     testClearsSSIDWhenPowerTurnsOff();
     testNoInterfaceIsUnavailable();
     testReadFailureIsUnavailable();
     testNotifiesOnlyWhenStateChanges();
+    testStateCarriesSecurityType();
+    testSecurityChangeNotifiesDelegate();
 }

@@ -22,6 +22,7 @@ static const NSInteger CWConfigVersion = 2;
     if (self) {
         _messages = @[[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString text:CWDefaultMessageText]];
         _networks = @[];
+        _openNetwork = [CWOpenNetworkRule defaultRuleWithMessageID:_messages.firstObject.identifier];
         _mode = CWOverlayModeBanner;
     }
     return self;
@@ -147,8 +148,43 @@ static const NSInteger CWConfigVersion = 2;
     CWConfig *config = [CWConfig defaultConfig];
     config.messages = [self cleanedMessages:messagesValue];
     config.networks = [self cleanedNetworkEntries:networksValue messages:config.messages];
+    config.openNetwork = [self openNetworkRuleFromValue:dictionary[@"openNetwork"] messages:config.messages];
     config.mode = [self modeFromValue:dictionary[@"mode"]];
     return config;
+}
+
+static BOOL CWStrictBooleanFromValue(id value, BOOL fallback) {
+    if ([value isKindOfClass:[NSNumber class]]
+        && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+        return [value boolValue];
+    }
+    return fallback;
+}
+
+- (CWOpenNetworkRule *)openNetworkRuleFromValue:(id)value messages:(NSArray<CWMessage *> *)messages {
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:messages.firstObject.identifier ?: @""];
+    if (![value isKindOfClass:[NSDictionary class]]) {
+        return rule;
+    }
+    NSDictionary *dictionary = value;
+    rule.enabled = CWStrictBooleanFromValue(dictionary[@"enabled"], rule.enabled);
+    rule.treatWEPAsInsecure = CWStrictBooleanFromValue(dictionary[@"treatWEPAsInsecure"],
+                                                       rule.treatWEPAsInsecure);
+
+    id toneValue = dictionary[@"tone"];
+    if ([toneValue isKindOfClass:[NSString class]]) {
+        CWTone tone = rule.tone;
+        if (CWToneFromString(toneValue, &tone)) {
+            rule.tone = tone;
+        }
+    }
+
+    id messageID = dictionary[@"messageID"];
+    if ([messageID isKindOfClass:[NSString class]]
+        && CWMessageWithIdentifier(messages, messageID) != nil) {
+        rule.messageID = messageID;
+    }
+    return rule;
 }
 
 - (NSArray<CWMessage *> *)cleanedMessages:(id)value {
@@ -297,11 +333,21 @@ static const NSInteger CWConfigVersion = 2;
         }];
     }
 
+    NSString *openMessageID = config.openNetwork.messageID
+        ?: config.messages.firstObject.identifier
+        ?: @"";
+
     NSDictionary *json = @{
         @"version": @(CWConfigVersion),
         @"mode": CWOverlayModeToString(config.mode),
         @"messages": messages,
         @"networks": networks,
+        @"openNetwork": @{
+            @"enabled": @(config.openNetwork.enabled),
+            @"messageID": openMessageID,
+            @"tone": CWToneToString(config.openNetwork.tone),
+            @"treatWEPAsInsecure": @(config.openNetwork.treatWEPAsInsecure),
+        },
     };
 
     NSError *serializationError = nil;

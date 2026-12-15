@@ -8,6 +8,7 @@ extern NSString * const CWConfigStoreErrorDomain;
 @interface CWConfig : NSObject
 @property (nonatomic, copy) NSArray<CWMessage *> *messages;
 @property (nonatomic, copy) NSArray<CWNetworkEntry *> *networks;
+@property (nonatomic, strong) CWOpenNetworkRule *openNetwork;
 @property (nonatomic) CWOverlayMode mode;
 + (instancetype)defaultConfig;
 @end

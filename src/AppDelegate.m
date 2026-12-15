@@ -64,21 +64,20 @@
     if (_state == nil) {
         return;
     }
-    CWNetworkEntry *entry = CWMatchedNetworkEntry(_state.ssid, _config.networks);
-    BOOL matched = entry != nil;
-    [_statusItemController updateWithState:_state
-                                 isMatched:matched
-                              isConfigured:_config.networks.count > 0];
+    CWWarningSelection *selection = CWSelectWarning(_state,
+                                                    _config.networks,
+                                                    _config.messages,
+                                                    _config.openNetwork);
+    BOOL matched = selection != nil;
+    BOOL configured = _config.networks.count > 0 || _config.openNetwork.enabled;
+    [_statusItemController updateWithState:_state isMatched:matched isConfigured:configured];
     [_settingsController updateWithState:_state isMatched:matched];
 
     NSString *message = nil;
     CWTone tone = CWToneRed;
-    if (entry != nil) {
-        CWMessage *matchedMessage = CWMessageWithIdentifier(_config.messages, entry.messageID);
-        if (matchedMessage != nil) {
-            message = CWRenderMessage(matchedMessage.text, _state.ssid ?: @"");
-            tone = entry.tone;
-        }
+    if (selection != nil) {
+        message = CWRenderMessage(selection.messageTemplate, _state.ssid ?: @"");
+        tone = selection.tone;
     }
     [_overlay updateWithSSID:_state.ssid message:message tone:tone mode:_config.mode];
 }

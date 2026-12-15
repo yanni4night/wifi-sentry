@@ -45,6 +45,11 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     NSTextField *_networkField;
     NSButton *_addCurrentNetworkButton;
 
+    NSButton *_openNetworkCheckbox;
+    NSPopUpButton *_openNetworkMessagePopup;
+    NSPopUpButton *_openNetworkTonePopup;
+    NSButton *_wepCheckbox;
+
     CWMessageEditorView *_messageEditorView;
 
     NSSegmentedControl *_modeControl;
@@ -133,6 +138,7 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     [self addStatusSectionToStack:stack];
     [self addMessagesSectionToStack:stack];
     [self addNetworksSectionToStack:stack];
+    [self addOpenNetworkSectionToStack:stack];
     [self addDisplaySectionToStack:stack];
     [self addLoginItemSectionToStack:stack];
     [self addPrivacySectionToStack:stack];
@@ -273,6 +279,52 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     [section addArrangedSubview:_addCurrentNetworkButton];
 }
 
+- (void)addOpenNetworkSectionToStack:(NSStackView *)root {
+    NSStackView *section = [self sectionInStack:root title:@"开放网络提醒"];
+
+    _openNetworkCheckbox = [NSButton checkboxWithTitle:@"连接到开放（无密码）网络时提醒"
+                                                target:self
+                                                action:@selector(openNetworkEnabledChanged:)];
+    [section addArrangedSubview:_openNetworkCheckbox];
+
+    _openNetworkMessagePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _openNetworkMessagePopup.translatesAutoresizingMaskIntoConstraints = NO;
+    _openNetworkMessagePopup.target = self;
+    _openNetworkMessagePopup.action = @selector(openNetworkMessageChanged:);
+    _openNetworkMessagePopup.font = [NSFont systemFontOfSize:12];
+    [_openNetworkMessagePopup setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_openNetworkMessagePopup setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_openNetworkMessagePopup.widthAnchor constraintGreaterThanOrEqualToConstant:CWNetworkMessagePopupMinimumWidth].active = YES;
+
+    _openNetworkTonePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    _openNetworkTonePopup.translatesAutoresizingMaskIntoConstraints = NO;
+    _openNetworkTonePopup.target = self;
+    _openNetworkTonePopup.action = @selector(openNetworkToneChanged:);
+    _openNetworkTonePopup.font = [NSFont systemFontOfSize:12];
+    [_openNetworkTonePopup setContentHuggingPriority:NSLayoutPriorityRequired
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_openNetworkTonePopup setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_openNetworkTonePopup.widthAnchor constraintEqualToConstant:CWNetworkTonePopupWidth].active = YES;
+
+    NSStackView *popupRow = [NSStackView stackViewWithViews:@[
+        _openNetworkMessagePopup,
+        _openNetworkTonePopup,
+    ]];
+    popupRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    popupRow.alignment = NSLayoutAttributeCenterY;
+    popupRow.spacing = 8;
+    [section addArrangedSubview:popupRow];
+    [popupRow.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
+
+    _wepCheckbox = [NSButton checkboxWithTitle:@"把 WEP 网络也视为不安全"
+                                       target:self
+                                       action:@selector(wepInsecureChanged:)];
+    [section addArrangedSubview:_wepCheckbox];
+}
+
 - (void)addDisplaySectionToStack:(NSStackView *)root {
     NSStackView *section = [self sectionInStack:root title:@"警告显示"];
 
@@ -316,10 +368,19 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
 
 #pragma mark - Config state
 
+- (CWConfig *)configFromCurrentConfig {
+    CWConfig *config = [CWConfig defaultConfig];
+    config.networks = _config.networks;
+    config.mode = _config.mode;
+    config.messages = _config.messages;
+    config.openNetwork = _config.openNetwork;
+    return config;
+}
+
 - (CWConfig *)configWithNetworks:(NSArray<CWNetworkEntry *> *)networks
                             mode:(CWOverlayMode)mode
                         messages:(NSArray<CWMessage *> *)messages {
-    CWConfig *config = [CWConfig defaultConfig];
+    CWConfig *config = [self configFromCurrentConfig];
     config.networks = networks;
     config.mode = mode;
     config.messages = messages;
@@ -330,6 +391,7 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     _modeControl.selectedSegment = _config.mode;
     [self updateMessageEditor];
     [self rebuildNetworkRows];
+    [self updateOpenNetworkSection];
     [self updateStatusSection];
     [self updateAddCurrentNetworkButton];
 }
@@ -374,6 +436,9 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
     for (CWNetworkEntry *entry in _config.networks) {
         [identifiers addObject:entry.messageID];
+    }
+    if (_config.openNetwork.messageID != nil) {
+        [identifiers addObject:_config.openNetwork.messageID];
     }
     return identifiers;
 }
@@ -632,6 +697,121 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     _addCurrentNetworkButton.enabled = _state.kind == CWWiFiStateKindConnected && _state.ssid.length > 0;
 }
 
+#pragma mark - Open network rule
+
+- (CWOpenNetworkRule *)openNetworkRuleWithEnabled:(BOOL)enabled
+                                        messageID:(NSString *)messageID
+                                             tone:(CWTone)tone
+                               treatWEPAsInsecure:(BOOL)treatWEPAsInsecure {
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:messageID];
+    rule.enabled = enabled;
+    rule.tone = tone;
+    rule.treatWEPAsInsecure = treatWEPAsInsecure;
+    return rule;
+}
+
+- (void)commitOpenNetworkRule:(CWOpenNetworkRule *)rule {
+    CWConfig *config = [self configFromCurrentConfig];
+    config.openNetwork = rule;
+    [self commitConfig:config];
+}
+
+- (void)updateOpenNetworkSection {
+    NSString *messageID = _config.openNetwork.messageID;
+    if (_config.messages.count > 0 && CWMessageWithIdentifier(_config.messages, messageID) == nil) {
+        // 防御：规则指向不存在的文案时（例如配置被外部改过），回退到第一条文案并保存。
+        [self commitOpenNetworkRule:[self openNetworkRuleWithEnabled:_config.openNetwork.enabled
+                                                           messageID:_config.messages.firstObject.identifier
+                                                                tone:_config.openNetwork.tone
+                                                  treatWEPAsInsecure:_config.openNetwork.treatWEPAsInsecure]];
+        return;
+    }
+
+    _openNetworkCheckbox.state = _config.openNetwork.enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _wepCheckbox.state = _config.openNetwork.treatWEPAsInsecure ? NSControlStateValueOn : NSControlStateValueOff;
+
+    [_openNetworkMessagePopup removeAllItems];
+    for (CWMessage *message in _config.messages) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[self summaryForMessage:message]
+                                                      action:nil
+                                               keyEquivalent:@""];
+        item.representedObject = message.identifier;
+        item.toolTip = message.text;
+        [_openNetworkMessagePopup.menu addItem:item];
+    }
+    if (_openNetworkMessagePopup.numberOfItems > 0) {
+        [_openNetworkMessagePopup selectItemAtIndex:0];
+        for (NSMenuItem *item in _openNetworkMessagePopup.menu.itemArray) {
+            if ([item.representedObject isEqual:messageID]) {
+                [_openNetworkMessagePopup selectItem:item];
+                break;
+            }
+        }
+    }
+
+    [_openNetworkTonePopup removeAllItems];
+    for (CWTone tone = CWToneRed; tone <= CWToneGraphite; tone++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[CWToneStyle localizedNameForTone:tone]
+                                                      action:nil
+                                               keyEquivalent:@""];
+        item.image = [CWToneStyle swatchImageForTone:tone];
+        item.tag = tone;
+        [_openNetworkTonePopup.menu addItem:item];
+    }
+    [_openNetworkTonePopup selectItemWithTag:_config.openNetwork.tone];
+    if (_openNetworkTonePopup.selectedItem == nil) {
+        [_openNetworkTonePopup selectItemAtIndex:0];
+    }
+}
+
+- (void)openNetworkEnabledChanged:(NSButton *)sender {
+    BOOL enabled = sender.state == NSControlStateValueOn;
+    if (enabled == _config.openNetwork.enabled) {
+        return;
+    }
+    [self commitOpenNetworkRule:[self openNetworkRuleWithEnabled:enabled
+                                                       messageID:_config.openNetwork.messageID
+                                                            tone:_config.openNetwork.tone
+                                              treatWEPAsInsecure:_config.openNetwork.treatWEPAsInsecure]];
+}
+
+- (void)openNetworkMessageChanged:(NSPopUpButton *)sender {
+    NSString *messageID = sender.selectedItem.representedObject;
+    if (![messageID isKindOfClass:[NSString class]]
+        || [messageID isEqualToString:_config.openNetwork.messageID]) {
+        return;
+    }
+    [self commitOpenNetworkRule:[self openNetworkRuleWithEnabled:_config.openNetwork.enabled
+                                                       messageID:messageID
+                                                            tone:_config.openNetwork.tone
+                                              treatWEPAsInsecure:_config.openNetwork.treatWEPAsInsecure]];
+}
+
+- (void)openNetworkToneChanged:(NSPopUpButton *)sender {
+    if (sender.selectedItem == nil) {
+        return;
+    }
+    CWTone tone = (CWTone)sender.selectedItem.tag;
+    if (tone == _config.openNetwork.tone) {
+        return;
+    }
+    [self commitOpenNetworkRule:[self openNetworkRuleWithEnabled:_config.openNetwork.enabled
+                                                       messageID:_config.openNetwork.messageID
+                                                            tone:tone
+                                              treatWEPAsInsecure:_config.openNetwork.treatWEPAsInsecure]];
+}
+
+- (void)wepInsecureChanged:(NSButton *)sender {
+    BOOL treatWEPAsInsecure = sender.state == NSControlStateValueOn;
+    if (treatWEPAsInsecure == _config.openNetwork.treatWEPAsInsecure) {
+        return;
+    }
+    [self commitOpenNetworkRule:[self openNetworkRuleWithEnabled:_config.openNetwork.enabled
+                                                       messageID:_config.openNetwork.messageID
+                                                            tone:_config.openNetwork.tone
+                                              treatWEPAsInsecure:treatWEPAsInsecure]];
+}
+
 #pragma mark - Display
 
 - (void)modeChanged:(NSSegmentedControl *)sender {
@@ -667,19 +847,22 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
 
     switch (state.kind) {
         case CWWiFiStateKindConnected: {
+            NSString *securityLine = [NSString stringWithFormat:@"当前网络安全：%@",
+                                      CWWiFiSecurityDisplayName(state.security)];
             if (state.ssid.length == 0) {
-                return @"已连接 Wi-Fi，但无法获取网络名称（可能是隐藏网络）。";
+                return [NSString stringWithFormat:
+                    @"已连接 Wi-Fi，但无法获取网络名称（可能是隐藏网络）。\n%@", securityLine];
             }
             NSString *networkLine = [NSString stringWithFormat:@"当前网络：%@", state.ssid];
             NSString *resultLine;
-            if (_config.networks.count == 0) {
+            if (_isMatched) {
+                resultLine = @"已命中监控规则，正在显示网络安全警告";
+            } else if (_config.networks.count == 0 && !_config.openNetwork.enabled) {
                 resultLine = @"未配置受监控网络";
-            } else if (_isMatched) {
-                resultLine = @"已命中受监控网络，正在显示网络安全警告";
             } else {
                 resultLine = @"已监控，未命中受监控网络";
             }
-            return [NSString stringWithFormat:@"%@\n%@", networkLine, resultLine];
+            return [NSString stringWithFormat:@"%@\n%@\n%@", networkLine, securityLine, resultLine];
         }
         case CWWiFiStateKindNotConnected:
             return @"未连接 Wi-Fi。\n请连接 Wi-Fi 后再试。";

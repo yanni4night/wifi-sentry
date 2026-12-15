@@ -3,6 +3,7 @@
 @interface CWWiFiState ()
 @property (nonatomic, readwrite) CWWiFiStateKind kind;
 @property (nonatomic, copy, readwrite, nullable) NSString *ssid;
+@property (nonatomic, readwrite) CWWiFiSecurity security;
 @property (nonatomic, copy, readwrite) NSString *detail;
 @end
 
@@ -11,9 +12,17 @@
 + (instancetype)stateWithKind:(CWWiFiStateKind)kind
                         ssid:(nullable NSString *)ssid
                       detail:(NSString *)detail {
+    return [self stateWithKind:kind ssid:ssid security:CWWiFiSecurityUnknown detail:detail];
+}
+
++ (instancetype)stateWithKind:(CWWiFiStateKind)kind
+                        ssid:(nullable NSString *)ssid
+                    security:(CWWiFiSecurity)security
+                      detail:(NSString *)detail {
     CWWiFiState *state = [[self alloc] init];
     state.kind = kind;
     state.ssid = ssid;
+    state.security = security;
     state.detail = detail;
     return state;
 }
@@ -22,7 +31,7 @@
     if (other == nil) {
         return NO;
     }
-    if (self.kind != other.kind) {
+    if (self.kind != other.kind || self.security != other.security) {
         return NO;
     }
     BOOL ssidEqual = (self.ssid == other.ssid) || [self.ssid isEqualToString:other.ssid];
@@ -33,6 +42,40 @@
 }
 
 @end
+
+NSString *CWWiFiSecurityDisplayName(CWWiFiSecurity security) {
+    switch (security) {
+        case CWWiFiSecurityOpen:
+            return @"开放（无加密）";
+        case CWWiFiSecurityWEP:
+            return @"WEP（已不安全）";
+        case CWWiFiSecurityOWE:
+            return @"OWE（加密，无密码）";
+        case CWWiFiSecurityWPA:
+            return @"WPA";
+        case CWWiFiSecurityWPA2:
+            return @"WPA2";
+        case CWWiFiSecurityWPA3:
+            return @"WPA3";
+        case CWWiFiSecurityEnterprise:
+            return @"企业级";
+        case CWWiFiSecurityUnknown:
+            return @"安全类型未知";
+    }
+    return @"安全类型未知";
+}
+
+BOOL CWSecurityIsInsecure(CWWiFiSecurity security, BOOL treatWEPAsInsecure) {
+    switch (security) {
+        case CWWiFiSecurityOpen:
+            return YES;
+        case CWWiFiSecurityWEP:
+            return treatWEPAsInsecure;
+        default:
+            // OWE 是加密的“增强开放网络”，Unknown 也不能谎报为开放或不安全。
+            return NO;
+    }
+}
 
 static NSString *CWLineWithoutCarriageReturn(NSString *line) {
     if ([line hasSuffix:@"\r"]) {
@@ -161,6 +204,65 @@ const NSUInteger CWMaxMessageTextLength = 200;
 }
 
 @end
+
+#pragma mark - Open network rule
+
+@implementation CWOpenNetworkRule
+
++ (instancetype)defaultRuleWithMessageID:(NSString *)messageID {
+    CWOpenNetworkRule *rule = [[self alloc] init];
+    rule.enabled = YES;
+    rule.messageID = messageID;
+    rule.tone = CWToneAmber;
+    rule.treatWEPAsInsecure = YES;
+    return rule;
+}
+
+@end
+
+@interface CWWarningSelection ()
+@property (nonatomic, copy, readwrite) NSString *messageTemplate;
+@property (nonatomic, readwrite) CWTone tone;
+@end
+
+@implementation CWWarningSelection
+
++ (instancetype)selectionWithMessageTemplate:(NSString *)messageTemplate tone:(CWTone)tone {
+    CWWarningSelection *selection = [[self alloc] init];
+    selection.messageTemplate = messageTemplate;
+    selection.tone = tone;
+    return selection;
+}
+
+@end
+
+static CWWarningSelection *CWSelectionForMessageID(NSArray<CWMessage *> *messages,
+                                                   NSString *messageID,
+                                                   CWTone tone) {
+    CWMessage *message = CWMessageWithIdentifier(messages, messageID) ?: messages.firstObject;
+    if (message == nil) {
+        return nil;
+    }
+    return [CWWarningSelection selectionWithMessageTemplate:message.text tone:tone];
+}
+
+CWWarningSelection * _Nullable CWSelectWarning(CWWiFiState *state,
+                                               NSArray<CWNetworkEntry *> *networks,
+                                               NSArray<CWMessage *> *messages,
+                                               CWOpenNetworkRule *openRule) {
+    if (state.kind != CWWiFiStateKindConnected) {
+        return nil;
+    }
+    // SSID 名单条目优先于开放网络规则。
+    CWNetworkEntry *entry = CWMatchedNetworkEntry(state.ssid, networks);
+    if (entry != nil) {
+        return CWSelectionForMessageID(messages, entry.messageID, entry.tone);
+    }
+    if (openRule.enabled && CWSecurityIsInsecure(state.security, openRule.treatWEPAsInsecure)) {
+        return CWSelectionForMessageID(messages, openRule.messageID, openRule.tone);
+    }
+    return nil;
+}
 
 #pragma mark - Rules
 

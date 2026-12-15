@@ -29,6 +29,10 @@ static const NSTimeInterval CWDefaultPollInterval = 2.0;
     return _state;
 }
 
+- (CWWiFiSecurity)security {
+    return _state.security;
+}
+
 - (NSTimeInterval)pollInterval {
     return _pollInterval;
 }
@@ -105,7 +109,15 @@ static const NSTimeInterval CWDefaultPollInterval = 2.0;
                                     ssid:nil
                                   detail:@"无法执行 networksetup 读取 Wi-Fi 名称"];
     }
-    return CWParseNetworksetupOutput(output);
+    CWWiFiState *state = CWParseNetworksetupOutput(output);
+    if (state.kind != CWWiFiStateKindConnected) {
+        return state;
+    }
+    // 安全类型只在已连接时有意义；未连接时保持 Unknown。
+    return [CWWiFiState stateWithKind:state.kind
+                                ssid:state.ssid
+                            security:[_probe security]
+                              detail:state.detail];
 }
 
 @end

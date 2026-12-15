@@ -16,6 +16,41 @@ static NSString *const CWInterfaceNamePattern = @"^[a-z]+[0-9]+$";
     return interface != nil && interface.powerOn;
 }
 
+- (CWWiFiSecurity)security {
+    CWInterface *interface = CWWiFiClient.sharedWiFiClient.interface;
+    if (interface == nil) {
+        return CWWiFiSecurityUnknown;
+    }
+    switch (interface.security) {
+        case kCWSecurityNone:
+            return CWWiFiSecurityOpen;
+        case kCWSecurityWEP:
+        case kCWSecurityDynamicWEP:
+            return CWWiFiSecurityWEP;
+        case kCWSecurityOWE:
+        case kCWSecurityOWETransition:
+            return CWWiFiSecurityOWE;
+        case kCWSecurityWPAPersonal:
+        case kCWSecurityWPAPersonalMixed:
+            return CWWiFiSecurityWPA;
+        case kCWSecurityWPA2Personal:
+        case kCWSecurityPersonal:
+            return CWWiFiSecurityWPA2;
+        case kCWSecurityWPA3Personal:
+        case kCWSecurityWPA3Transition:
+            return CWWiFiSecurityWPA3;
+        case kCWSecurityWPAEnterprise:
+        case kCWSecurityWPAEnterpriseMixed:
+        case kCWSecurityWPA2Enterprise:
+        case kCWSecurityWPA3Enterprise:
+        case kCWSecurityEnterprise:
+            return CWWiFiSecurityEnterprise;
+        case kCWSecurityUnknown:
+            return CWWiFiSecurityUnknown;
+    }
+    return CWWiFiSecurityUnknown;
+}
+
 - (nullable NSString *)readSSIDOutputForInterface:(NSString *)interfaceName {
     if (![self isValidInterfaceName:interfaceName]) {
         return nil;
