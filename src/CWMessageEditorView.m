@@ -27,6 +27,7 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     NSStackView *_listStack;
     NSMutableArray<NSButton *> *_rowButtons;
     NSTextView *_textView;
+    NSString *_loadedMessageID;
     NSButton *_deleteButton;
     NSTextField *_countLabel;
     NSTextField *_errorLabel;
@@ -274,6 +275,11 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
 - (void)loadSelectedMessageIntoEditor {
     CWMessage *message = [self selectedMessage];
     NSString *text = message.text ?: @"";
+    if (message.identifier != nil && ![_loadedMessageID isEqualToString:message.identifier]) {
+        // 切换文案时清空撤销栈：否则 ⌘Z 可能把上一条文案的内容回放到当前文案并保存。
+        [_textView.undoManager removeAllActions];
+        _loadedMessageID = message.identifier;
+    }
     if (![_textView.string isEqualToString:text]) {
         _textView.string = text;
         _textView.font = [NSFont systemFontOfSize:13];
