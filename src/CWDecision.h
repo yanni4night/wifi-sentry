@@ -21,4 +21,22 @@ typedef NS_ENUM(NSInteger, CWWiFiStateKind) {
 
 CWWiFiState *CWParseNetworksetupOutput(NSString * _Nullable output);
 
+typedef NS_ENUM(NSInteger, CWOverlayMode) {
+    CWOverlayModeBanner = 0,
+    CWOverlayModeCard,
+    CWOverlayModeBorder,
+};
+
+extern NSString * const CWDefaultWarningMessage;
+extern const NSUInteger CWMaxMessageLength; // 120
+
+BOOL CWIsNetworkMatched(NSString * _Nullable ssid, NSArray<NSString *> *networks);
+BOOL CWShouldShowWarning(CWWiFiState *state, NSArray<NSString *> *networks);
+NSArray<NSString *> *CWNetworksByAddingNetwork(NSArray<NSString *> *networks, NSString *network);
+NSArray<NSString *> *CWNetworksByRemovingNetworkAtIndex(NSArray<NSString *> *networks, NSUInteger index);
+BOOL CWIsValidMessage(NSString *message);
+NSString *CWDisplayMessage(NSString *message);
+NSString *CWOverlayModeToString(CWOverlayMode mode);
+BOOL CWOverlayModeFromString(NSString *string, CWOverlayMode *outMode);
+
 NS_ASSUME_NONNULL_END

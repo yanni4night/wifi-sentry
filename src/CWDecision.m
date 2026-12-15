@@ -87,3 +87,70 @@ CWWiFiState *CWParseNetworksetupOutput(NSString * _Nullable output) {
                                 ssid:nil
                               detail:@"无法读取 Wi-Fi 名称"];
 }
+
+NSString * const CWDefaultWarningMessage = @"当前网络需要特别注意安全：请勿登录个人账号、传输敏感资料或进行敏感操作。";
+const NSUInteger CWMaxMessageLength = 120;
+
+BOOL CWIsNetworkMatched(NSString * _Nullable ssid, NSArray<NSString *> *networks) {
+    return ssid != nil && [networks containsObject:ssid];
+}
+
+BOOL CWShouldShowWarning(CWWiFiState *state, NSArray<NSString *> *networks) {
+    return state.kind == CWWiFiStateKindConnected && CWIsNetworkMatched(state.ssid, networks);
+}
+
+NSArray<NSString *> *CWNetworksByAddingNetwork(NSArray<NSString *> *networks, NSString *network) {
+    if (network.length == 0 || [networks containsObject:network]) {
+        return networks;
+    }
+    return [networks arrayByAddingObject:network];
+}
+
+NSArray<NSString *> *CWNetworksByRemovingNetworkAtIndex(NSArray<NSString *> *networks, NSUInteger index) {
+    if (index >= networks.count) {
+        return networks;
+    }
+    NSMutableArray<NSString *> *result = [networks mutableCopy];
+    [result removeObjectAtIndex:index];
+    return result;
+}
+
+BOOL CWIsValidMessage(NSString *message) {
+    if (message == nil) {
+        return NO;
+    }
+    NSString *trimmed = [message stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return trimmed.length > 0 && message.length <= CWMaxMessageLength;
+}
+
+NSString *CWDisplayMessage(NSString *message) {
+    return CWIsValidMessage(message) ? message : CWDefaultWarningMessage;
+}
+
+NSString *CWOverlayModeToString(CWOverlayMode mode) {
+    switch (mode) {
+        case CWOverlayModeBanner:
+            return @"banner";
+        case CWOverlayModeCard:
+            return @"card";
+        case CWOverlayModeBorder:
+            return @"border";
+    }
+    return @"banner";
+}
+
+BOOL CWOverlayModeFromString(NSString *string, CWOverlayMode *outMode) {
+    if ([string isEqualToString:@"banner"]) {
+        *outMode = CWOverlayModeBanner;
+        return YES;
+    }
+    if ([string isEqualToString:@"card"]) {
+        *outMode = CWOverlayModeCard;
+        return YES;
+    }
+    if ([string isEqualToString:@"border"]) {
+        *outMode = CWOverlayModeBorder;
+        return YES;
+    }
+    return NO;
+}
