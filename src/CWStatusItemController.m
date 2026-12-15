@@ -2,16 +2,18 @@
 
 #import <AppKit/AppKit.h>
 
+@interface CWStatusItemController () <NSMenuDelegate>
+@end
+
 @implementation CWStatusItemController {
-    id<CWStatusItemControllerDelegate> _delegate;
     NSStatusItem *_statusItem;
     NSMenuItem *_loginItemMenuItem;
-    BOOL _loginItemEnabled;
+    CWLoginItemStatus _loginItemStatus;
 }
 
 - (instancetype)initWithDelegate:(id<CWStatusItemControllerDelegate>)delegate {
     if ((self = [super init])) {
-        _delegate = delegate;
+        self.delegate = delegate;
         _statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     }
     return self;
@@ -50,9 +52,9 @@
                                                       action:@selector(statusItemToggleLoginItem:)
                                                keyEquivalent:@""];
     loginItem.target = self;
-    loginItem.state = _loginItemEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:loginItem];
     _loginItemMenuItem = loginItem;
+    [self applyLoginItemStatusToMenuItem];
 
     NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 WiFi 警示"
                                                       action:@selector(statusItemQuit:)
@@ -61,6 +63,7 @@
     [menu addItem:quitItem];
 
     _statusItem.menu = menu;
+    menu.delegate = self;
 
     [self updateIconForState:state isMatched:isMatched];
 
@@ -74,21 +77,49 @@
     _statusItem.button.toolTip = [tooltipLines componentsJoinedByString:@"\n"];
 }
 
-- (void)updateLoginItemEnabled:(BOOL)enabled {
-    _loginItemEnabled = enabled;
-    _loginItemMenuItem.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+- (void)updateLoginItemStatus:(CWLoginItemStatus)status {
+    _loginItemStatus = status;
+    [self applyLoginItemStatusToMenuItem];
+}
+
+- (void)applyLoginItemStatusToMenuItem {
+    if (_loginItemMenuItem == nil) {
+        return;
+    }
+    switch (_loginItemStatus) {
+        case CWLoginItemStatusEnabled:
+            _loginItemMenuItem.state = NSControlStateValueOn;
+            _loginItemMenuItem.title = @"登录时自动启动";
+            break;
+        case CWLoginItemStatusRequiresApproval:
+            // 混合态 + 括号提示：已登记但尚未生效，绝不显示为已启用。
+            _loginItemMenuItem.state = NSControlStateValueMixed;
+            _loginItemMenuItem.title = @"登录时自动启动（等待批准）";
+            break;
+        case CWLoginItemStatusNotRegistered:
+            _loginItemMenuItem.state = NSControlStateValueOff;
+            _loginItemMenuItem.title = @"登录时自动启动";
+            break;
+    }
+}
+
+- (void)menuWillOpen:(NSMenu *)menu {
+    if (menu == _statusItem.menu) {
+        // 菜单打开时重读系统状态，以便发现用户在系统设置里刚做的批准。
+        [self.delegate statusItemDidRequestLoginItemRefresh:self];
+    }
 }
 
 - (void)statusItemOpenSettings:(id)sender {
-    [_delegate statusItemOpenSettings:self];
+    [self.delegate statusItemOpenSettings:self];
 }
 
 - (void)statusItemToggleLoginItem:(id)sender {
-    [_delegate statusItemToggleLoginItem:self];
+    [self.delegate statusItemToggleLoginItem:self];
 }
 
 - (void)statusItemQuit:(id)sender {
-    [_delegate statusItemQuit:self];
+    [self.delegate statusItemQuit:self];
 }
 
 - (NSString *)statusTextForState:(CWWiFiState *)state isMatched:(BOOL)isMatched {

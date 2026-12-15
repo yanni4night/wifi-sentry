@@ -12,7 +12,7 @@ FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreWLAN -frame
 
 APP_SOURCES := $(wildcard src/*.m)
 
-TEST_SOURCES := $(wildcard tests/*.m) src/CWDecision.m src/CWConfigStore.m src/CWWiFiMonitor.m
+TEST_SOURCES := $(wildcard tests/*.m) src/CWDecision.m src/CWConfigStore.m src/CWWiFiMonitor.m src/CWLoginItemManager.m
 
 .PHONY: all build run install clean test
 

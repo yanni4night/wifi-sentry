@@ -84,6 +84,7 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     _lastRefreshKey = nil;
     _lastSSID = nil;
     _lastMessage = nil;
+    _lastMode = (CWOverlayMode)-1;
 }
 
 #pragma mark - Panels

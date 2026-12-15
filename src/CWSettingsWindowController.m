@@ -21,7 +21,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 }
 @end
 
-@interface CWSettingsWindowController () <NSTextViewDelegate>
+@interface CWSettingsWindowController () <NSWindowDelegate, NSTextViewDelegate>
 @end
 
 @implementation CWSettingsWindowController {
@@ -47,6 +47,7 @@ static const CGFloat CWNetworkListRowInset = 8;
     NSTextField *_messageErrorLabel;
 
     NSButton *_loginItemCheckbox;
+    NSTextField *_loginItemHintLabel;
 }
 
 - (instancetype)initWithConfigStore:(CWConfigStore *)configStore
@@ -58,7 +59,7 @@ static const CGFloat CWNetworkListRowInset = 8;
         _config = [configStore loadConfig];
         [self buildWindow];
         [self reloadControlsFromConfig];
-        [self updateLoginItemEnabled:loginManager.isEnabled];
+        [self updateLoginItemStatus:loginManager.status];
     }
     return self;
 }
@@ -82,6 +83,7 @@ static const CGFloat CWNetworkListRowInset = 8;
                                                        defer:NO];
     window.title = @"WiFi 警示设置";
     window.releasedWhenClosed = NO;
+    window.delegate = self;
     _window = window;
 
     NSView *contentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, CWSettingsWindowWidth, CWSettingsWindowHeight)];
@@ -312,6 +314,12 @@ static const CGFloat CWNetworkListRowInset = 8;
                                              target:self
                                              action:@selector(loginItemCheckboxPressed:)];
     [section addArrangedSubview:_loginItemCheckbox];
+
+    _loginItemHintLabel = [self wrappingLabel:@"已登记，等待在“系统设置 > 通用 > 登录项”中批准。"];
+    _loginItemHintLabel.textColor = NSColor.secondaryLabelColor;
+    _loginItemHintLabel.hidden = YES;
+    [section addArrangedSubview:_loginItemHintLabel];
+    [_loginItemHintLabel.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
 }
 
 - (void)addPrivacySectionToStack:(NSStackView *)root {
@@ -375,7 +383,7 @@ static const CGFloat CWNetworkListRowInset = 8;
 }
 
 - (void)commitNetworks:(NSArray<NSString *> *)networks {
-    if (networks.count == _config.networks.count) {
+    if ([networks isEqualToArray:_config.networks]) {
         return;
     }
     CWConfig *config = [self configWithNetworks:networks mode:_config.mode message:_config.message];
@@ -475,21 +483,34 @@ static const CGFloat CWNetworkListRowInset = 8;
                                       (unsigned long)CWMaxMessageLength];
 }
 
+- (BOOL)textView:(NSTextView *)textView
+    shouldChangeTextInRange:(NSRange)affectedCharRange
+    replacementString:(NSString *)replacementString {
+    if (textView != _messageTextView) {
+        return YES;
+    }
+    NSUInteger newLength = textView.string.length - affectedCharRange.length + replacementString.length;
+    if (newLength <= CWMaxMessageLength) {
+        return YES;
+    }
+    // 超限时拒绝整段输入（而不是静默截断），并复用提示区域说明原因。
+    NSBeep();
+    _messageErrorLabel.stringValue = [NSString stringWithFormat:@"最多 %lu 字",
+                                      (unsigned long)CWMaxMessageLength];
+    _messageErrorLabel.hidden = NO;
+    return NO;
+}
+
 - (void)textDidChange:(NSNotification *)notification {
     if (notification.object != _messageTextView) {
         return;
     }
 
     NSString *text = _messageTextView.string;
-    if (text.length > CWMaxMessageLength) {
-        text = [text substringToIndex:CWMaxMessageLength];
-        _messageTextView.string = text;
-        _messageTextView.font = [NSFont systemFontOfSize:13];
-        [_messageTextView setSelectedRange:NSMakeRange(text.length, 0)];
-    }
     [self updateMessageCountForLength:text.length];
 
     if (!CWIsValidMessage(text)) {
+        _messageErrorLabel.stringValue = @"警示语不能为空";
         _messageErrorLabel.hidden = NO;
         return;
     }
@@ -560,12 +581,31 @@ static const CGFloat CWNetworkListRowInset = 8;
 #pragma mark - Login item
 
 - (void)loginItemCheckboxPressed:(id)sender {
-    // 只发出请求；系统状态与复选显示由 AppDelegate 切换后用 updateLoginItemEnabled: 刷新。
+    // 只发出请求；系统状态与复选显示由 AppDelegate 切换后用 updateLoginItemStatus: 刷新。
     [self.delegate settingsControllerDidRequestToggleLoginItem:self];
 }
 
-- (void)updateLoginItemEnabled:(BOOL)enabled {
-    _loginItemCheckbox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+- (void)updateLoginItemStatus:(CWLoginItemStatus)status {
+    switch (status) {
+        case CWLoginItemStatusEnabled:
+            _loginItemCheckbox.state = NSControlStateValueOn;
+            _loginItemHintLabel.hidden = YES;
+            break;
+        case CWLoginItemStatusRequiresApproval:
+            // 混合态 + 提示：已登记但尚未生效，绝不显示为已启用。
+            _loginItemCheckbox.state = NSControlStateValueMixed;
+            _loginItemHintLabel.hidden = NO;
+            break;
+        case CWLoginItemStatusNotRegistered:
+            _loginItemCheckbox.state = NSControlStateValueOff;
+            _loginItemHintLabel.hidden = YES;
+            break;
+    }
+}
+
+- (void)windowDidBecomeKey:(NSNotification *)notification {
+    // 用户可能刚在系统设置里批准了登录项；每次窗口获得焦点都重读真实状态。
+    [self updateLoginItemStatus:_loginManager.status];
 }
 
 #pragma mark - Retry

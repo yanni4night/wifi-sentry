@@ -82,7 +82,7 @@ static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢
 
     CWConfig *config = [CWConfig defaultConfig];
     if ([networksValue isKindOfClass:[NSArray class]]) {
-        config.networks = networksValue;
+        config.networks = [self cleanedNetworks:networksValue];
     }
 
     id modeValue = dictionary[@"mode"];
@@ -111,6 +111,21 @@ static NSString *const CWCorruptWarning = @"配置文件损坏，已备份并恢
         }
     }
     return YES;
+}
+
+// 手工编辑过的名单可能含空串或精确重复项：按原顺序清理。
+// 只比较原始字符串，因此“仅由空格组成”的合法 SSID 和首尾空格都会保留。
+- (NSArray<NSString *> *)cleanedNetworks:(NSArray<NSString *> *)networks {
+    NSMutableArray<NSString *> *cleaned = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *network in networks) {
+        if (network.length == 0 || [seen containsObject:network]) {
+            continue;
+        }
+        [seen addObject:network];
+        [cleaned addObject:network];
+    }
+    return cleaned;
 }
 
 - (void)handleCorruptFile {

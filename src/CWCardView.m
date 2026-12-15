@@ -17,7 +17,6 @@ static NSColor *CWCardAccentColor(void) {
 }
 
 @interface CWCardView ()
-@property (nonatomic, strong) NSTextField *ssidLabel;
 @property (nonatomic, strong) NSTextField *messageLabel;
 @end
 
@@ -68,7 +67,6 @@ static NSColor *CWCardAccentColor(void) {
     // SSID 优先完整显示：只有正文可以比它先被压缩。
     [ssidLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh + 1
                                         forOrientation:NSLayoutConstraintOrientationHorizontal];
-    self.ssidLabel = ssidLabel;
 
     NSTextField *messageLabel = [NSTextField wrappingLabelWithString:message];
     messageLabel.font = [NSFont systemFontOfSize:13];

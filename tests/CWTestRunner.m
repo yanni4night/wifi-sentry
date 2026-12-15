@@ -8,6 +8,7 @@ int main(void) {
         CWRunDecisionTests();
         CWRunConfigStoreTests();
         CWRunWiFiMonitorTests();
+        CWRunLoginItemTests();
         NSInteger failures = CWTestFailureCount();
         if (failures == 0) {
             printf("ALL TESTS PASSED\n");

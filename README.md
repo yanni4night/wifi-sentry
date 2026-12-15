@@ -66,9 +66,35 @@ make clean    # 删除 build/ 与 dist/
 
 - 若系统直接允许，开关保持开启；
 - 若系统要求批准（常见情况），应用会弹窗说明并可直接跳转“系统设置 > 通用 > 登录项”；
-- 批准之前应用不会自启，开关也会如实回弹或显示为未启用。
+- 批准之前应用不会自启，开关会显示为“待批准”（混合态）并给出提示。
 
 ## 验证情况
 
-- `make test` 覆盖：SSID 精确匹配（大小写、空格、空名单、重复添加）、状态判定、文案校验、模式序列化、配置读写与权限、损坏配置备份、`networksetup` 输出解析。
-- 安全审计（`lsof`/源码检索/签名/Info.plist）与最终功能验收记录见交付报告；视觉与交互走查（全屏、Mission Control、多显示器、点击穿透）需由人工完成。
+- `make test` 覆盖：SSID 精确匹配（大小写、空格、空名单、重复添加）、状态判定、文案校验、模式序列化、配置读写与权限、损坏配置备份、`networksetup` 输出解析、登录项状态映射。
+
+### 安全审计（可复现）
+
+构建并运行应用后，可用以下命令核对“不联网、不申请敏感权限”的说法：
+
+```bash
+# 1) 运行中的进程没有任何出站连接或监听端口
+pgrep -x CorpWiFiWarn
+lsof -a -p <pid> -i
+# 期望：最多只有一个未绑定的 UDP 套接字（`UDP *:*`，无本地地址、端口或对端），
+# 由 Apple 的 CoreWLAN 框架在读取 Wi-Fi 接口时创建；没有 ESTABLISHED / LISTEN 条目。
+
+# 2) 源码中没有联网 API，也没有拼接 shell 命令
+grep -rnE 'NSURLSession|NSURLConnection|CFStream|CFSocket|socket\(|curl|wget' src
+# 期望：无输出。
+grep -rn 'NSTask' src
+# 期望：仅 CWWiFiProbe.m 中以固定绝对路径执行 /usr/sbin/networksetup。
+
+# 3) 签名与 Info.plist
+codesign -dv dist/CorpWiFiWarn.app
+# 期望：Signature=adhoc（ad-hoc 签名、未公证）。
+plutil -p dist/CorpWiFiWarn.app/Contents/Info.plist
+# 期望：LSUIElement => 1；不含 NSLocationUsageDescription、
+# NSCameraUsageDescription、NSMicrophoneUsageDescription 等权限说明。
+```
+
+视觉与交互走查（全屏、Mission Control、多显示器、点击穿透）需由人工完成，本文档不声称已完成。

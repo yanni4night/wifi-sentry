@@ -90,10 +90,29 @@ static void testUnknownModeAndInvalidMessageAreSanitized(void) {
     CWAssertEqualObjects(store.lastLoadWarning, @""); // 可修复的字段不算文件损坏
 }
 
+static void testNetworksAreCleanedOnLoad(void) {
+    NSURL *directory = makeTempDirectory();
+    NSDictionary *json = @{ @"version": @1, @"networks": @[@"A", @"", @"A", @"B "] };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:json options:0 error:NULL];
+    [data writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
+
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [store loadConfig];
+    // 空串与精确重复被丢弃，顺序与首尾空格保留；纯空格 SSID 合法。
+    CWAssertEqualObjects(config.networks, (@[@"A", @"B "]));
+    CWAssertEqualObjects(store.lastLoadWarning, @"");
+
+    NSDictionary *spacesJSON = @{ @"version": @1, @"networks": @[@"   ", @"   ", @"A"] };
+    NSData *spacesData = [NSJSONSerialization dataWithJSONObject:spacesJSON options:0 error:NULL];
+    [spacesData writeToURL:[directory URLByAppendingPathComponent:@"config.json"] atomically:YES];
+    CWAssertEqualObjects([store loadConfig].networks, (@[@"   ", @"A"]));
+}
+
 void CWRunConfigStoreTests(void) {
     testMissingConfigReturnsDefaults();
     testRoundTripAndPermissions();
     testCorruptJSONIsBackedUp();
     testWrongNetworksTypeIsCorrupt();
     testUnknownModeAndInvalidMessageAreSanitized();
+    testNetworksAreCleanedOnLoad();
 }

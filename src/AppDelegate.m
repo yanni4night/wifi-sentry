@@ -46,8 +46,7 @@
     _monitor = [[CWWiFiMonitor alloc] initWithProbe:[CWSystemWiFiProbe new]];
     _monitor.delegate = self;
 
-    [_statusItemController updateLoginItemEnabled:_loginItemManager.isEnabled];
-    [_settingsController updateLoginItemEnabled:_loginItemManager.isEnabled];
+    [self refreshLoginItemUI];
 
     [_monitor start];
 
@@ -56,6 +55,7 @@
     }
 
     if (!configFileExisted || _config.networks.count == 0) {
+        [NSApp activateIgnoringOtherApps:YES];
         [_settingsController showWindow:nil];
     }
 }
@@ -85,20 +85,39 @@
 
 #pragma mark - Login item
 
+- (void)refreshLoginItemUI {
+    CWLoginItemStatus status = _loginItemManager.status;
+    [_statusItemController updateLoginItemStatus:status];
+    [_settingsController updateLoginItemStatus:status];
+}
+
 - (void)toggleLoginItem {
-    BOOL target = !_loginItemManager.isEnabled;
+    // 每次点击都先读系统的真实状态，不用缓存的布尔值：
+    // 用户可能刚在系统设置里批准了登录项。
     NSError *error = nil;
-    if (![_loginItemManager setEnabled:target error:&error]) {
-        NSString *message = target ? @"无法启用“登录时自动启动”" : @"无法关闭“登录时自动启动”";
-        [self presentAlertWithMessage:message informativeText:error.localizedDescription ?: @"未知错误"];
-    } else if (_loginItemManager.requiresApproval) {
-        // 注册成功但系统要求用户批准；此时绝不能宣称登录项已启用。
-        [self presentLoginItemApprovalAlert];
+    switch (_loginItemManager.toggleAction) {
+        case CWLoginItemToggleActionUnregister:
+            if (![_loginItemManager setEnabled:NO error:&error]) {
+                [self presentAlertWithMessage:@"无法关闭“登录时自动启动”"
+                             informativeText:error.localizedDescription ?: @"未知错误"];
+            }
+            break;
+        case CWLoginItemToggleActionShowGuidance:
+            // 已登记、等待批准：不再重复 register/unregister，只给出指引。
+            [self presentLoginItemApprovalAlert];
+            break;
+        case CWLoginItemToggleActionRegister:
+            if (![_loginItemManager setEnabled:YES error:&error]) {
+                [self presentAlertWithMessage:@"无法启用“登录时自动启动”"
+                             informativeText:error.localizedDescription ?: @"未知错误"];
+            } else if (_loginItemManager.status == CWLoginItemStatusRequiresApproval) {
+                // 注册成功但系统要求用户批准；此时绝不能宣称登录项已启用。
+                [self presentLoginItemApprovalAlert];
+            }
+            break;
     }
     // 无论成功失败，都按系统的真实状态回刷两处 UI。
-    BOOL actual = _loginItemManager.isEnabled;
-    [_statusItemController updateLoginItemEnabled:actual];
-    [_settingsController updateLoginItemEnabled:actual];
+    [self refreshLoginItemUI];
 }
 
 - (void)presentLoginItemApprovalAlert {
@@ -131,6 +150,11 @@
 
 - (void)statusItemToggleLoginItem:(CWStatusItemController *)controller {
     [self toggleLoginItem];
+}
+
+- (void)statusItemDidRequestLoginItemRefresh:(CWStatusItemController *)controller {
+    // 菜单打开时重读系统状态，以便发现用户在系统设置里刚做的批准。
+    [self refreshLoginItemUI];
 }
 
 - (void)statusItemQuit:(CWStatusItemController *)controller {
