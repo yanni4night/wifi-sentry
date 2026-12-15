@@ -36,8 +36,8 @@
 - **`{WIFI_NAME}` 未被替换或替换出错**（SSID 含 `{`、`}`、`$`、`\`、中文、emoji，或模板含未知占位符）：警告不能显示原始占位符，也不能递归展开。→ Task 3 测试 `testRendersWiFiNamePlaceholder`。
 - **删除或损坏的文案引用让警告变空白**：网络引用的 `messageID` 不存在时必须回退到第一条文案，UI 必须阻止删除使用中的文案。→ Task 3 测试 `testCleansMessagesAndNetworks`；Task 4 手动走查。
 - **v1 配置迁移丢网络、丢 mode 或产生重复 SSID**：升级后必须保留全部网络（含首尾空格）、原 `mode`，并写回 v2。→ Task 3 测试 `testMigratesVersion1Config`、`testMigrationWritesBackV2`。
-- **色调与白字对比度不足**：每种色调都必须使用足够深的背景，白字可读。→ Task 6 手动走查全部七种色调 × 三种样式。
-- **截图泄露真实 SSID/主机信息**：截图工具只能使用虚构数据，绝不读取真实配置或网络。→ Task 7 源码检查（工具只链接视图与纯逻辑，不链接探测/配置）与图片人工检查。
+- **色调与白字对比度不足**：每种色调都必须使用足够深的背景，白字可读。→ Task 7 手动走查全部七种色调 × 三种样式。
+- **截图泄露真实 SSID/主机信息**：截图工具只能使用虚构数据，绝不读取真实配置或网络。→ Task 8 源码检查（工具只链接视图与纯逻辑，不链接探测/配置）与图片人工检查。
 
 ---
 
@@ -181,7 +181,7 @@ git commit -m "refactor: rename the app to WiFi Sentry"
 
 **Interfaces:**
 - Consumes: `CWWiFiState`、`CWParseNetworksetupOutput`、`CWOverlayMode`（既有）。
-- Produces（Task 4、5、6 依赖）：
+- Produces（Task 4–7 依赖）：
 
 ```objc
 // CWDecision.h
@@ -482,7 +482,7 @@ static void testUnknownModeIsSanitized(void) {
 - [ ] **Step 6: 最小适配其余消费者，保持构建可用**
 
 - `src/AppDelegate.m`：用 `CWMatchedNetworkEntry` 判定命中；命中时取 `CWMessageWithIdentifier`，用 `CWRenderMessage(message.text, ssid)` 渲染后传给覆盖层；未命中传 nil。
-- `src/CWOverlayController.h/.m`：API 改为 `updateWithSSID:message:tone:mode:`（本任务中视图仍忽略 tone，Task 6 使用）；可见条件为 `ssid != nil && message != nil`；刷新键包含 `mode|ssid|message|tone`；内部不再调用旧的匹配/显示函数。
+- `src/CWOverlayController.h/.m`：API 改为 `updateWithSSID:message:tone:mode:`（本任务中视图仍忽略 tone，Task 7 使用）；可见条件为 `ssid != nil && message != nil`；刷新键包含 `mode|ssid|message|tone`；内部不再调用旧的匹配/显示函数。
 - `src/CWSettingsWindowController.m`：名单行显示 `entry.ssid`；删除按 entry 下标；“添加当前网络”走 `CWNetworkEntriesByAddingSSID(entries, ssid, config.messages.firstObject.identifier)`；原“警示语”编辑框暂时绑定 `config.messages.firstObject.text`，使用 `CWIsValidMessageText` 与 `CWMaxMessageTextLength`（Task 4 会替换为文案库编辑器）。
 - 删除 `CWDecision` 中已无调用者的旧函数（`CWIsNetworkMatched`、`CWShouldShowWarning`、`CWNetworksByAddingNetwork`、`CWNetworksByRemovingNetworkAtIndex`、`CWIsValidMessage`、`CWDisplayMessage`、`CWMaxMessageLength`）及其引用。
 
@@ -578,7 +578,7 @@ git commit -m "feat: add the message library editor to settings"
 
 **Interfaces:**
 - Consumes: `CWNetworkEntry`、`CWTone`、`CWToneToString`、`CWMessageWithIdentifier`（Task 3/4）；`CWMessageEditorView` 的 `onMessagesChanged`（Task 4）。
-- Produces: 每个网络行修改后都会保存配置并回调 `settingsController:didChangeConfig:`；`- (void)rebuildNetworkRows` 供文案变更时调用；`CWToneStyle`（Task 6 在视图中复用）：
+- Produces: 每个网络行修改后都会保存配置并回调 `settingsController:didChangeConfig:`；`- (void)rebuildNetworkRows` 供文案变更时调用；`CWToneStyle`（Task 7 在视图中复用）：
 
 ```objc
 // CWToneStyle.h
@@ -627,7 +627,266 @@ git commit -m "feat: choose a message and tone per monitored network"
 
 ---
 
-### Task 6: 覆盖层：模板文案与色调（三种样式）
+### Task 6: 开放网络提醒（判定、设置与接线）
+
+**Files:**
+- Modify: `src/CWDecision.h`
+- Modify: `src/CWDecision.m`
+- Modify: `src/CWConfigStore.h`
+- Modify: `src/CWConfigStore.m`
+- Modify: `src/CWWiFiProbe.h/.m`
+- Modify: `src/CWWiFiMonitor.h/.m`
+- Modify: `src/CWSettingsWindowController.m`
+- Modify: `src/AppDelegate.m`
+- Modify: `tests/CWTestDecision.m`
+- Modify: `tests/CWTestConfigStore.m`
+- Modify: `tests/CWTestWiFiMonitor.m`
+
+**Interfaces:**
+- Consumes: `CWMessage`、`CWNetworkEntry`、`CWMatchedNetworkEntry`、`CWTone`（Task 3）；`CWToneStyle`（Task 5）；`CWMessageEditorView` 的 in-use 集合（Task 4）。
+- Produces:
+
+```objc
+typedef NS_ENUM(NSInteger, CWWiFiSecurity) {
+    CWWiFiSecurityUnknown = 0,
+    CWWiFiSecurityOpen,
+    CWWiFiSecurityWEP,
+    CWWiFiSecurityOWE,
+    CWWiFiSecurityWPA,
+    CWWiFiSecurityWPA2,
+    CWWiFiSecurityWPA3,
+    CWWiFiSecurityEnterprise,
+};
+
+NSString *CWWiFiSecurityDisplayName(CWWiFiSecurity security);
+BOOL CWSecurityIsInsecure(CWWiFiSecurity security, BOOL treatWEPAsInsecure);
+
+@interface CWOpenNetworkRule : NSObject
+@property (nonatomic) BOOL enabled;
+@property (nonatomic, copy) NSString *messageID;
+@property (nonatomic) CWTone tone;
+@property (nonatomic) BOOL treatWEPAsInsecure;
++ (instancetype)defaultRuleWithMessageID:(NSString *)messageID;
+@end
+
+@interface CWWarningSelection : NSObject
+@property (nonatomic, copy, readonly) NSString *messageTemplate;
+@property (nonatomic, readonly) CWTone tone;
+@end
+
+CWWarningSelection * _Nullable CWSelectWarning(CWWiFiState *state,
+                                               NSArray<CWNetworkEntry *> *networks,
+                                               NSArray<CWMessage *> *messages,
+                                               CWOpenNetworkRule *openRule);
+
+// CWWiFiState 新增安全类型（旧工厂 stateWithKind:ssid:detail: 保留，security 为 Unknown）
+@property (nonatomic, readonly) CWWiFiSecurity security;
++ (instancetype)stateWithKind:(CWWiFiStateKind)kind
+                        ssid:(nullable NSString *)ssid
+                    security:(CWWiFiSecurity)security
+                      detail:(NSString *)detail;
+
+// CWWiFiProbe 与 CWWiFiMonitor 新增
+- (CWWiFiSecurity)security;
+@property (nonatomic, readonly) CWWiFiSecurity security; // monitor
+
+// CWConfig 新增
+@property (nonatomic, strong) CWOpenNetworkRule *openNetwork;
+```
+
+- [ ] **Step 1: 追加失败的判定测试**
+
+在 `tests/CWTestDecision.m` 中加入：
+
+```objc
+static void testSecurityClassification(void) {
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityOpen, NO));
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityOpen, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityWEP, NO));
+    CWAssertTrue(CWSecurityIsInsecure(CWWiFiSecurityWEP, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityWPA2, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityOWE, YES));
+    CWAssertTrue(!CWSecurityIsInsecure(CWWiFiSecurityUnknown, YES));
+}
+
+static void testSelectsWarningBySSIDThenOpenRule(void) {
+    NSArray *messages = @[[CWMessage messageWithIdentifier:@"m1" text:@"默认"],
+                          [CWMessage messageWithIdentifier:@"m2" text:@"开放"]];
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:@"m2"];
+    rule.tone = CWToneAmber;
+    CWWiFiState *openState = [CWWiFiState stateWithKind:CWWiFiStateKindConnected
+                                                   ssid:@"Cafe"
+                                               security:CWWiFiSecurityOpen
+                                                 detail:@"已连接"];
+
+    CWWarningSelection *selection = CWSelectWarning(openState, @[], messages, rule);
+    CWAssertEqualObjects(selection.messageTemplate, @"开放");
+    CWAssertEqualIntegers(selection.tone, CWToneAmber);
+
+    NSArray *networks = @[[CWNetworkEntry entryWithSSID:@"Cafe" messageID:@"m1" tone:CWToneBlue]];
+    selection = CWSelectWarning(openState, networks, messages, rule);
+    CWAssertEqualObjects(selection.messageTemplate, @"默认");
+    CWAssertEqualIntegers(selection.tone, CWToneBlue);
+
+    rule.enabled = NO;
+    CWAssertTrue(CWSelectWarning(openState, @[], messages, rule) == nil);
+    rule.enabled = YES;
+
+    CWWiFiState *secureState = [CWWiFiState stateWithKind:CWWiFiStateKindConnected
+                                                    ssid:@"Home"
+                                                security:CWWiFiSecurityWPA2
+                                                  detail:@"已连接"];
+    CWAssertTrue(CWSelectWarning(secureState, @[], messages, rule) == nil);
+}
+
+static void testOpenRuleRequiresConnectedState(void) {
+    NSArray *messages = @[[CWMessage messageWithIdentifier:@"m1" text:@"x"]];
+    CWOpenNetworkRule *rule = [CWOpenNetworkRule defaultRuleWithMessageID:@"m1"];
+    CWWiFiState *offState = [CWWiFiState stateWithKind:CWWiFiStateKindWiFiOff
+                                                 ssid:nil
+                                             security:CWWiFiSecurityUnknown
+                                               detail:@"Wi-Fi 已关闭"];
+    CWAssertTrue(CWSelectWarning(offState, @[], messages, rule) == nil);
+}
+```
+
+加入 `CWRunDecisionTests()`。
+
+- [ ] **Step 2: 运行测试确认失败**
+
+Run: `make test`
+Expected: 编译失败，`CWWiFiSecurity`、`CWOpenNetworkRule`、`CWSelectWarning` 等未声明（红）。
+
+- [ ] **Step 3: 实现安全类型与警告选择**
+
+规则：
+- `CWWiFiSecurityDisplayName`：Unknown → `安全类型未知`；Open → `开放（无加密）`；WEP → `WEP（已不安全）`；OWE → `OWE（加密，无密码）`；WPA/WPA2/WPA3 → 对应名称；Enterprise → `企业级`。
+- `CWSecurityIsInsecure`：Open 永远 YES；WEP 返回 `treatWEPAsInsecure`；其余（含 OWE、Unknown）返回 NO。
+- `CWOpenNetworkRule` 默认：`enabled = YES`、`tone = CWToneAmber`、`treatWEPAsInsecure = YES`。
+- `CWSelectWarning`：仅处理 `state.kind == CWWiFiStateKindConnected`；先查 SSID 名单条目，命中则用其 `messageID` 对应文案与 `tone`；否则若 `openRule.enabled` 且 `CWSecurityIsInsecure(state.security, openRule.treatWEPAsInsecure)`，用规则的 `messageID` 与 `tone`；`messageID` 找不到时回退第一条文案；没有任何文案时返回 nil。返回的 `messageTemplate` 是未渲染模板。
+- `CWWiFiState` 增加 `security`，`isEqualToState:` 比较它；旧工厂 `stateWithKind:ssid:detail:` 以 `CWWiFiSecurityUnknown` 调用新工厂。
+
+- [ ] **Step 4: 追加失败的配置测试**
+
+在 `tests/CWTestConfigStore.m` 中加入：
+
+```objc
+static void testOpenNetworkRuleDefaultsAndRoundTrip(void) {
+    NSURL *directory = makeTempDirectory();
+    CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
+    CWConfig *config = [CWConfig defaultConfig];
+    CWAssertTrue(config.openNetwork.enabled);
+    CWAssertEqualIntegers(config.openNetwork.tone, CWToneAmber);
+    CWAssertTrue(config.openNetwork.treatWEPAsInsecure);
+    CWAssertEqualObjects(config.openNetwork.messageID, config.messages[0].identifier);
+
+    config.openNetwork.enabled = NO;
+    config.openNetwork.tone = CWTonePurple;
+    config.openNetwork.treatWEPAsInsecure = NO;
+    NSError *error = nil;
+    CWAssertTrue([store saveConfig:config error:&error]);
+
+    CWConfig *loaded = [store loadConfig];
+    CWAssertTrue(!loaded.openNetwork.enabled);
+    CWAssertEqualIntegers(loaded.openNetwork.tone, CWTonePurple);
+    CWAssertTrue(!loaded.openNetwork.treatWEPAsInsecure);
+    CWAssertEqualObjects(loaded.openNetwork.messageID, loaded.messages[0].identifier);
+}
+
+static void testOpenNetworkRuleMessageFallsBackToFirstMessage(void) {
+    NSURL *directory = makeTempDirectory();
+    writeJSON(@{ @"version": @2,
+                 @"messages": @[@{ @"id": @"m1", @"text": @"hi" }],
+                 @"networks": @[],
+                 @"openNetwork": @{ @"enabled": @YES, @"messageID": @"gone", @"tone": @"bogus" } },
+              directory);
+    CWConfig *config = [[[CWConfigStore alloc] initWithDirectoryURL:directory] loadConfig];
+    CWAssertEqualObjects(config.openNetwork.messageID, @"m1");
+    CWAssertEqualIntegers(config.openNetwork.tone, CWToneAmber);
+}
+```
+
+加入 `CWRunConfigStoreTests()`。
+
+- [ ] **Step 5: 实现配置中的 `openNetwork`**
+
+- `CWConfig` 增加 `openNetwork`；`defaultConfig` 用 `defaultRuleWithMessageID:messages[0].identifier`。
+- 加载：`openNetwork` 缺失或非字典 → 默认规则；`enabled`/`treatWEPAsInsecure` 非布尔 → 默认值；`tone` 非法 → amber；`messageID` 不存在 → 第一条文案。
+- 保存：写入 `enabled`、`messageID`、`tone` 字符串、`treatWEPAsInsecure`。
+- v1 迁移时生成默认规则。
+
+- [ ] **Step 6: 追加失败的监视器测试**
+
+`tests/CWTestWiFiMonitor.m`：给 `FakeWiFiProbe` 增加 `@property (nonatomic) CWWiFiSecurity security;`，并加入：
+
+```objc
+static void testStateCarriesSecurityType(void) {
+    FakeWiFiProbe *probe = connectedProbe();
+    probe.security = CWWiFiSecurityOpen;
+    CWWiFiMonitor *monitor = [[CWWiFiMonitor alloc] initWithProbe:probe];
+    [monitor checkNow];
+    CWAssertEqualIntegers(monitor.state.security, CWWiFiSecurityOpen);
+    CWAssertEqualIntegers(monitor.security, CWWiFiSecurityOpen);
+}
+
+static void testSecurityChangeNotifiesDelegate(void) {
+    FakeWiFiProbe *probe = connectedProbe();
+    probe.security = CWWiFiSecurityWPA2;
+    CWWiFiMonitor *monitor = [[CWWiFiMonitor alloc] initWithProbe:probe];
+    StateCapturingDelegate *delegate = [StateCapturingDelegate new];
+    monitor.delegate = delegate;
+
+    [monitor checkNow];
+    probe.security = CWWiFiSecurityOpen;
+    [monitor checkNow];
+    CWAssertEqualIntegers(delegate.states.count, 2);
+    CWAssertEqualIntegers(monitor.state.security, CWWiFiSecurityOpen);
+}
+```
+
+加入 `CWRunWiFiMonitorTests()`。
+
+- [ ] **Step 7: 实现探测与监视器的安全类型**
+
+- `CWSystemWiFiProbe`：用 `CWInterface.security` 映射到 `CWWiFiSecurity`（映射表见设计 §7）；无接口或未连接时返回 Unknown。
+- `CWWiFiMonitor`：已连接时把 probe 的 security 放进状态，否则 Unknown；变更检测包含 security；`@property (readonly) CWWiFiSecurity security` 返回 `state.security`。
+
+- [ ] **Step 8: 设置窗口与 `AppDelegate` 接线**
+
+设置窗口：
+- 在“受监控的 Wi‑Fi”之后加“开放网络提醒”区：复选 `连接到开放（无密码）网络时提醒`、文案下拉、色调下拉（带色块）、复选 `把 WEP 网络也视为不安全`。
+- 状态区已连接时增加一行 `当前网络安全：<CWWiFiSecurityDisplayName>`。
+- 计算“使用中”文案集合时必须包含 `config.openNetwork.messageID`；文案库变化后重建网络行与开放规则的下拉。
+- 所有改动走与其他设置相同的保存/回滚路径。
+
+`AppDelegate`：
+- 用 `CWSelectWarning` 计算当前选择；`isMatched = selection != nil`。
+- 有选择时用 `CWRenderMessage(selection.messageTemplate, _state.ssid)` 与 `selection.tone` 更新覆盖层；无选择时传 nil。
+
+- [ ] **Step 9: 构建与测试**
+
+Run: `make build && make test`
+Expected: 无警告；`ALL TESTS PASSED`。
+
+- [ ] **Step 10: 手动走查**
+
+Run: `make run`
+Expected：
+1. 设置页出现“开放网络提醒”区，四项控件可修改，重启后保持。
+2. 状态区显示当前网络安全类型（本机应为 `WPA2`）。
+3. 关闭规则后配置保存为关闭。
+4. 本机没有开放接入点，无法实际连接开放网络：判定逻辑由单元测试覆盖，真实开放网络上的显示记为“待人工”。
+
+- [ ] **Step 11: 提交**
+
+```bash
+git add src tests
+git commit -m "feat: warn on open and insecure Wi-Fi networks"
+```
+
+---
+
+### Task 7: 覆盖层：模板文案与色调（三种样式）
 
 **Files:**
 - Modify: `src/CWOverlayController.m`
@@ -666,7 +925,7 @@ git commit -m "feat: render configurable messages and tones in all warning style
 
 ---
 
-### Task 7: 截图工具与图片
+### Task 8: 截图工具与图片
 
 **Files:**
 - Create: `tools/screenshots.m`
@@ -720,7 +979,7 @@ git commit -m "docs: add reproducible fake-data screenshots"
 
 ---
 
-### Task 8: 文档基座（.gitignore、LICENSE、AGENTS.md）
+### Task 9: 文档基座（.gitignore、LICENSE、AGENTS.md）
 
 **Files:**
 - Modify: `.gitignore`
@@ -770,7 +1029,7 @@ git commit -m "docs: add license, agent guide and ignore rules"
 
 ---
 
-### Task 9: 用户与开发文档（README、README_EN、DEVELOP）
+### Task 10: 用户与开发文档（README、README_EN、DEVELOP）
 
 **Files:**
 - Create: `README.md`
@@ -778,7 +1037,7 @@ git commit -m "docs: add license, agent guide and ignore rules"
 - Create: `DEVELOP.md`
 
 **Interfaces:**
-- Consumes: Task 7 的 `docs/images/*.png`；Task 8 的 `LICENSE`；最终功能与配置模型。
+- Consumes: Task 8 的 `docs/images/*.png`；Task 9 的 `LICENSE`；最终功能与配置模型。
 - Produces: 面向用户的中英双语说明与中文开发文档。
 
 - [ ] **Step 1: 写 `README.md`（中文，用户向）**
@@ -822,7 +1081,7 @@ git commit -m "docs: add bilingual user READMEs and developer guide"
 
 ---
 
-### Task 10: 最终验收
+### Task 11: 最终验收
 
 **Files:**
 - Modify: 仅在验收发现问题时修复对应文件。
