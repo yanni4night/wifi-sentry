@@ -2,3 +2,7 @@ build/
 dist/
 .DS_Store
 .superpowers/
+*.dSYM
+.vscode/
+.idea/
+xcuserdata/
