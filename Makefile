@@ -8,6 +8,8 @@ BINARY := $(MACOS_DIR)/$(APP_NAME)
 
 CC := clang
 CFLAGS := -fobjc-arc -Wall -Wextra -Wno-unused-parameter -mmacosx-version-min=13.0
+ARCHS ?= x86_64 arm64
+ARCH_FLAGS := $(foreach arch,$(ARCHS),-arch $(arch))
 FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreWLAN -framework ServiceManagement
 
 APP_SOURCES := $(wildcard src/*.m)
@@ -22,7 +24,7 @@ build: $(BINARY)
 
 $(BINARY): $(APP_SOURCES) Info.plist
 	@mkdir -p "$(MACOS_DIR)"
-	$(CC) $(CFLAGS) $(APP_SOURCES) $(FRAMEWORKS) -o "$(BINARY)"
+	$(CC) $(CFLAGS) $(ARCH_FLAGS) $(APP_SOURCES) $(FRAMEWORKS) -o "$(BINARY)"
 	@cp Info.plist "$(CONTENTS_DIR)/Info.plist"
 	@codesign --force --sign - "$(APP_BUNDLE)"
 
