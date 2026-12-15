@@ -316,6 +316,11 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     if (notification.object != _textView) {
         return;
     }
+    // 输入法组字（marked text）期间 AppKit 也会发 textDidChange：此时拼音等片段尚未确认，
+    // 不能校验、保存或通知，否则会把组字中间态写进配置。
+    if (_textView.hasMarkedText) {
+        return;
+    }
 
     NSString *text = _textView.string;
     [self updateCountForLength:text.length];
