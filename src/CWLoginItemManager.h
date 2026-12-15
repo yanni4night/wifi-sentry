@@ -6,6 +6,7 @@ extern NSString * const CWLoginItemErrorDomain;
 
 @interface CWLoginItemManager : NSObject
 - (BOOL)isEnabled;
+- (BOOL)requiresApproval;
 - (BOOL)setEnabled:(BOOL)enabled error:(NSError * _Nullable * _Nullable)error;
 @end
 

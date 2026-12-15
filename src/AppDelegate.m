@@ -82,11 +82,28 @@
     if (![_loginItemManager setEnabled:target error:&error]) {
         NSString *message = target ? @"无法启用“登录时自动启动”" : @"无法关闭“登录时自动启动”";
         [self presentAlertWithMessage:message informativeText:error.localizedDescription ?: @"未知错误"];
+    } else if (_loginItemManager.requiresApproval) {
+        // 注册成功但系统要求用户批准；此时绝不能宣称登录项已启用。
+        [self presentLoginItemApprovalAlert];
     }
     // 无论成功失败，都按系统的真实状态回刷两处 UI。
     BOOL actual = _loginItemManager.isEnabled;
     [_statusItemController updateLoginItemEnabled:actual];
     [_settingsController updateLoginItemEnabled:actual];
+}
+
+- (void)presentLoginItemApprovalAlert {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = @"需要在系统设置中批准登录项";
+    alert.informativeText = @"macOS 已登记“登录时自动启动”，但在你批准之前它不会生效。"
+                            @"请前往“系统设置 > 通用 > 登录项”允许 WiFi 警示。";
+    [alert addButtonWithTitle:@"打开系统设置"];
+    [alert addButtonWithTitle:@"稍后"];
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        NSURL *settingsURL = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.LoginItems-Settings.extension"];
+        [[NSWorkspace sharedWorkspace] openURL:settingsURL];
+    }
 }
 
 #pragma mark - CWWiFiMonitorDelegate

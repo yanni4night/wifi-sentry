@@ -17,6 +17,13 @@ typedef NS_ENUM(NSInteger, CWLoginItemErrorCode) {
     return NO;
 }
 
+- (BOOL)requiresApproval {
+    if (@available(macOS 13.0, *)) {
+        return SMAppService.mainAppService.status == SMAppServiceStatusRequiresApproval;
+    }
+    return NO;
+}
+
 - (BOOL)setEnabled:(BOOL)enabled error:(NSError * _Nullable * _Nullable)error {
     if (@available(macOS 13.0, *)) {
         SMAppService *service = SMAppService.mainAppService;
