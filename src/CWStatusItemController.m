@@ -5,6 +5,8 @@
 @implementation CWStatusItemController {
     id<CWStatusItemControllerDelegate> _delegate;
     NSStatusItem *_statusItem;
+    NSMenuItem *_loginItemMenuItem;
+    BOOL _loginItemEnabled;
 }
 
 - (instancetype)initWithDelegate:(id<CWStatusItemControllerDelegate>)delegate {
@@ -38,6 +40,20 @@
 
     [menu addItem:[NSMenuItem separatorItem]];
 
+    NSMenuItem *settingsItem = [[NSMenuItem alloc] initWithTitle:@"设置…"
+                                                         action:@selector(statusItemOpenSettings:)
+                                                  keyEquivalent:@","];
+    settingsItem.target = self;
+    [menu addItem:settingsItem];
+
+    NSMenuItem *loginItem = [[NSMenuItem alloc] initWithTitle:@"登录时自动启动"
+                                                      action:@selector(statusItemToggleLoginItem:)
+                                               keyEquivalent:@""];
+    loginItem.target = self;
+    loginItem.state = _loginItemEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:loginItem];
+    _loginItemMenuItem = loginItem;
+
     NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 WiFi 警示"
                                                       action:@selector(statusItemQuit:)
                                                keyEquivalent:@"q"];
@@ -56,6 +72,19 @@
         [tooltipLines addObject:@"未配置受监控网络"];
     }
     _statusItem.button.toolTip = [tooltipLines componentsJoinedByString:@"\n"];
+}
+
+- (void)updateLoginItemEnabled:(BOOL)enabled {
+    _loginItemEnabled = enabled;
+    _loginItemMenuItem.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)statusItemOpenSettings:(id)sender {
+    [_delegate statusItemOpenSettings:self];
+}
+
+- (void)statusItemToggleLoginItem:(id)sender {
+    [_delegate statusItemToggleLoginItem:self];
 }
 
 - (void)statusItemQuit:(id)sender {
