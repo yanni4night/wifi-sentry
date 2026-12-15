@@ -192,11 +192,12 @@ make test
 ```bash
 make screenshots
 # 生成 docs/images/banner-red.png、banner-blue.png、card-amber.png、
-#      card-purple.png、border-green.png、border-graphite.png
+#      card-purple.png、border-green.png、border-graphite.png、
+#      settings-messages.png、settings-networks.png
 ```
 
-- `tools/screenshots.m` 只链接视图与纯逻辑源码（`CWDecision`、`CWToneStyle`、`CWBannerView`、`CWCardView`、`CWBorderView`），**不链接**探测、监视、配置存储或 `AppDelegate`，因此不可能读到真实 SSID 或配置。
-- 固定虚构数据：SSID `Studio-WiFi`，演示文案 `当前网络 {WIFI_NAME}：这是用于文档演示的提醒文案。`。
+- `tools/screenshots.m` 链接视图、设置窗口与纯逻辑源码（`CWDecision`、`CWToneStyle`、`CWBannerView`、`CWCardView`、`CWBorderView`、`CWMessageEditorView`、`CWSettingsWindowController`、`CWConfigStore`、`CWLoginItemManager`），**不链接**探测、监视或 `AppDelegate`。设置窗口截图把 `CWConfigStore` 指向临时目录里的演示配置，并显式覆盖登录项显示状态，绝不读取真实配置路径或 SSID。
+- 固定虚构数据：SSID `Studio-WiFi`（设置窗口另含 `Office-Lab`），演示文案 `当前网络 {WIFI_NAME}：这是用于文档演示的提醒文案。`。
 - 用 `bitmapImageRepForCachingDisplayInRect:` + `cacheDisplayInRect:toBitmapImageRep:` 离屏渲染为 PNG。
 - 约定：**只允许虚构数据**；新增截图时在 `tools/screenshots.m` 的 `main` 中追加调用并提交图片，同时在 README 中引用。截图工具不进入应用产物。
 

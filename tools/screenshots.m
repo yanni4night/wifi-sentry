@@ -3,15 +3,19 @@
 #import "CWBannerView.h"
 #import "CWBorderView.h"
 #import "CWCardView.h"
+#import "CWConfigStore.h"
 #import "CWDecision.h"
+#import "CWLoginItemManager.h"
+#import "CWSettingsWindowController.h"
 
 // 文档截图生成器：画面只用固定的虚构 SSID 与演示文案。
-// 本工具只链接视图与纯逻辑源码（见 Makefile 的 SCREENSHOT_SOURCES），
-// 不链接探测、监视、配置存储或 AppDelegate，因此不可能读到真实网络或配置。
+// 本工具不链接探测、监视或 AppDelegate；设置窗口截图使用临时目录里的演示配置，
+// 因此不可能读到真实的配置文件或 SSID。
 
 static NSString * const CWScreenshotSSID = @"Studio-WiFi";
 static NSString * const CWScreenshotMessageTemplate = @"当前网络 {WIFI_NAME}：这是用于文档演示的提醒文案。";
 static NSString * const CWScreenshotOutputDirectory = @"docs/images";
+static NSString * const CWScreenshotSettingsWindowTitle = @"WiFi 哨兵设置";
 
 static NSString *CWScreenshotMessage(void) {
     return CWRenderMessage(CWScreenshotMessageTemplate, CWScreenshotSSID);
@@ -83,6 +87,140 @@ static BOOL CWScreenshotBorder(CWTone tone, NSString *fileName) {
     return CWScreenshotWriteView(borderView, fileName);
 }
 
+#pragma mark - Settings window
+
+static NSStackView *CWScreenshotSectionWithTitle(NSStackView *rootStack, NSString *title) {
+    for (NSView *view in rootStack.arrangedSubviews) {
+        if (![view isKindOfClass:[NSStackView class]]) {
+            continue;
+        }
+        NSStackView *section = (NSStackView *)view;
+        NSView *firstView = section.arrangedSubviews.firstObject;
+        if ([firstView isKindOfClass:[NSTextField class]]
+            && [((NSTextField *)firstView).stringValue isEqualToString:title]) {
+            return section;
+        }
+    }
+    return nil;
+}
+
+static BOOL CWScreenshotScrollToSection(NSScrollView *scrollView, NSStackView *rootStack, NSString *title) {
+    NSStackView *section = CWScreenshotSectionWithTitle(rootStack, title);
+    if (section == nil) {
+        fprintf(stderr, "截图失败：找不到“%s”设置区\n", title.UTF8String);
+        return NO;
+    }
+
+    NSView *documentView = scrollView.documentView;
+    NSClipView *clipView = scrollView.contentView;
+    NSRect sectionRect = [section convertRect:section.bounds toView:documentView];
+    CGFloat maxOriginY = MAX(NSHeight(documentView.bounds) - NSHeight(clipView.bounds), 0);
+    CGFloat originY = MIN(MAX(NSMinY(sectionRect) - 8, 0), maxOriginY);
+    [clipView scrollToPoint:NSMakePoint(0, originY)];
+    [scrollView reflectScrolledClipView:clipView];
+    [documentView layoutSubtreeIfNeeded];
+    return YES;
+}
+
+static BOOL CWScreenshotSettings(void) {
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    // 只使用临时目录中的演示配置；绝不构造或读取真实的配置路径。
+    NSURL *temporaryDirectory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:[@"WiFiSentry-Screenshots-" stringByAppendingString:NSUUID.UUID.UUIDString]
+                        isDirectory:YES];
+    if (![fileManager createDirectoryAtURL:temporaryDirectory
+               withIntermediateDirectories:YES
+                                attributes:nil
+                                     error:NULL]) {
+        fprintf(stderr, "截图失败：无法创建临时目录\n");
+        return NO;
+    }
+
+    BOOL ok = NO;
+    do {
+        CWConfig *config = [CWConfig defaultConfig];
+        CWMessage *firstMessage = [CWMessage messageWithIdentifier:@"demo-message-1"
+                                                              text:@"当前网络 {WIFI_NAME}：请勿登录个人账号或传输敏感资料。"];
+        CWMessage *secondMessage = [CWMessage messageWithIdentifier:@"demo-message-2"
+                                                               text:@"已连接受监控网络 {WIFI_NAME}：请遵守公司网络安全规范。"];
+        config.messages = @[firstMessage, secondMessage];
+        config.networks = @[
+            [CWNetworkEntry entryWithSSID:CWScreenshotSSID messageID:secondMessage.identifier tone:CWTonePurple],
+            [CWNetworkEntry entryWithSSID:@"Office-Lab" messageID:firstMessage.identifier tone:CWToneBlue],
+        ];
+        config.mode = CWOverlayModeBanner;
+
+        CWOpenNetworkRule *openRule = [CWOpenNetworkRule defaultRuleWithMessageID:firstMessage.identifier];
+        openRule.enabled = YES;
+        openRule.tone = CWToneAmber;
+        openRule.treatWEPAsInsecure = YES;
+        config.openNetwork = openRule;
+
+        CWConfigStore *configStore = [[CWConfigStore alloc] initWithDirectoryURL:temporaryDirectory];
+        NSError *error = nil;
+        if (![configStore saveConfig:config error:&error]) {
+            fprintf(stderr, "截图失败：无法写入演示配置（%s）\n",
+                    error.localizedDescription.UTF8String ?: "未知错误");
+            break;
+        }
+
+        CWLoginItemManager *loginItemManager = [[CWLoginItemManager alloc] init];
+        CWSettingsWindowController *settings =
+            [[CWSettingsWindowController alloc] initWithConfigStore:configStore
+                                                       loginManager:loginItemManager];
+        // 不展示本机真实的登录项状态。
+        [settings updateLoginItemStatus:CWLoginItemStatusNotRegistered];
+        CWWiFiState *state = [CWWiFiState stateWithKind:CWWiFiStateKindConnected
+                                                   ssid:CWScreenshotSSID
+                                               security:CWWiFiSecurityWPA2
+                                                 detail:@"已连接"];
+        [settings updateWithState:state isMatched:YES];
+
+        NSWindow *window = nil;
+        for (NSWindow *candidate in NSApp.windows) {
+            if ([candidate.title isEqualToString:CWScreenshotSettingsWindowTitle]) {
+                window = candidate;
+                break;
+            }
+        }
+        if (window == nil) {
+            fprintf(stderr, "截图失败：找不到设置窗口\n");
+            break;
+        }
+
+        [window layoutIfNeeded];
+        NSView *contentView = window.contentView;
+        [contentView layoutSubtreeIfNeeded];
+
+        NSScrollView *scrollView = nil;
+        for (NSView *subview in contentView.subviews) {
+            if ([subview isKindOfClass:[NSScrollView class]]) {
+                scrollView = (NSScrollView *)subview;
+                break;
+            }
+        }
+        NSStackView *rootStack = nil;
+        for (NSView *subview in scrollView.documentView.subviews) {
+            if ([subview isKindOfClass:[NSStackView class]]) {
+                rootStack = (NSStackView *)subview;
+                break;
+            }
+        }
+        if (scrollView == nil || rootStack == nil) {
+            fprintf(stderr, "截图失败：设置窗口布局不符合预期\n");
+            break;
+        }
+
+        ok = CWScreenshotScrollToSection(scrollView, rootStack, @"文案")
+            && CWScreenshotWriteView(contentView, @"settings-messages.png");
+        ok = CWScreenshotScrollToSection(scrollView, rootStack, @"受监控的 Wi-Fi")
+            && CWScreenshotWriteView(contentView, @"settings-networks.png") && ok;
+    } while (0);
+
+    [fileManager removeItemAtURL:temporaryDirectory error:NULL];
+    return ok;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -100,6 +238,7 @@ int main(int argc, const char *argv[]) {
         ok = CWScreenshotCard(CWTonePurple, @"card-purple.png") && ok;
         ok = CWScreenshotBorder(CWToneGreen, @"border-green.png") && ok;
         ok = CWScreenshotBorder(CWToneGraphite, @"border-graphite.png") && ok;
+        ok = CWScreenshotSettings() && ok;
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 }

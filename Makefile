@@ -17,7 +17,9 @@ APP_SOURCES := $(wildcard src/*.m)
 TEST_SOURCES := $(wildcard tests/*.m) src/CWDecision.m src/CWConfigStore.m src/CWWiFiMonitor.m src/CWLoginItemManager.m
 
 SCREENSHOT_SOURCES := tools/screenshots.m src/CWDecision.m src/CWToneStyle.m \
-                      src/CWBannerView.m src/CWCardView.m src/CWBorderView.m
+                      src/CWBannerView.m src/CWCardView.m src/CWBorderView.m \
+                      src/CWConfigStore.m src/CWLoginItemManager.m \
+                      src/CWMessageEditorView.m src/CWSettingsWindowController.m
 
 .PHONY: all build run install clean test screenshots
 

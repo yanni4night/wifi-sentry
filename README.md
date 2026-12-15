@@ -6,7 +6,7 @@
 
 ## 截图
 
-以下截图由 `make screenshots` 用固定的虚构数据生成：网络名是虚构的 `Studio-WiFi`，文案为演示文案，不含任何真实网络、主机或用户信息。
+以下截图由 `make screenshots` 用固定的虚构数据生成：网络名是虚构的 `Studio-WiFi` 与 `Office-Lab`，文案为演示文案，不含任何真实网络、主机或用户信息。
 
 **顶部警示条（banner）**
 
@@ -25,6 +25,12 @@
 ![屏幕描边与顶部警示牌，绿色调](docs/images/border-green.png)
 
 ![屏幕描边与顶部警示牌，石墨色调](docs/images/border-graphite.png)
+
+**设置窗口（settings）**
+
+![设置窗口：文案区，两条演示文案，Studio-WiFi 使用紫色调、Office-Lab 使用蓝色调](docs/images/settings-messages.png)
+
+![设置窗口：受监控的 Wi-Fi 区，包含 Studio-WiFi 与 Office-Lab，并配置了开放网络提醒](docs/images/settings-networks.png)
 
 ## 功能
 
