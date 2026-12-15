@@ -1,4 +1,5 @@
 APP_NAME := CorpWiFiWarn
+BUILD_DIR := build
 DIST_DIR := dist
 APP_BUNDLE := $(DIST_DIR)/$(APP_NAME).app
 CONTENTS_DIR := $(APP_BUNDLE)/Contents
@@ -11,7 +12,9 @@ FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreWLAN -frame
 
 APP_SOURCES := $(wildcard src/*.m)
 
-.PHONY: all build run install clean
+TEST_SOURCES := $(wildcard tests/*.m) src/CWDecision.m
+
+.PHONY: all build run install clean test
 
 all: build
 
@@ -31,5 +34,10 @@ install: build
 	cp -R "$(APP_BUNDLE)" "/Applications/"
 	open "/Applications/$(APP_NAME).app"
 
+test:
+	@mkdir -p "$(BUILD_DIR)"
+	$(CC) $(CFLAGS) -Isrc $(TEST_SOURCES) $(FRAMEWORKS) -o "$(BUILD_DIR)/tests"
+	"$(BUILD_DIR)/tests"
+
 clean:
-	rm -rf "$(DIST_DIR)"
+	rm -rf "$(BUILD_DIR)" "$(DIST_DIR)"
