@@ -2,6 +2,7 @@
 
 #import "CWConfigStore.h"
 #import "CWLoginItemManager.h"
+#import "CWOverlayController.h"
 #import "CWSettingsWindowController.h"
 #import "CWStatusItemController.h"
 #import "CWWiFiMonitor.h"
@@ -16,6 +17,7 @@
     CWLoginItemManager *_loginItemManager;
     CWStatusItemController *_statusItemController;
     CWSettingsWindowController *_settingsController;
+    CWOverlayController *_overlay;
     CWWiFiMonitor *_monitor;
     CWWiFiState *_state;
 }
@@ -37,6 +39,9 @@
     _settingsController = [[CWSettingsWindowController alloc] initWithConfigStore:_configStore
                                                                    loginManager:_loginItemManager];
     _settingsController.delegate = self;
+
+    // 覆盖层必须在监视器启动前就绪：start 会立即回调一次状态。
+    _overlay = [[CWOverlayController alloc] init];
 
     _monitor = [[CWWiFiMonitor alloc] initWithProbe:[CWSystemWiFiProbe new]];
     _monitor.delegate = self;
@@ -64,6 +69,10 @@
                                  isMatched:matched
                               isConfigured:_config.networks.count > 0];
     [_settingsController updateWithState:_state isMatched:matched];
+    [_overlay updateWithState:_state
+                     networks:_config.networks
+                         mode:_config.mode
+                      message:_config.message];
 }
 
 - (void)presentAlertWithMessage:(NSString *)message informativeText:(NSString *)informativeText {
