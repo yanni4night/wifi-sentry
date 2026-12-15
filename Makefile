@@ -25,7 +25,7 @@ all: build
 
 build: $(BINARY)
 
-$(BINARY): $(APP_SOURCES) Info.plist
+$(BINARY): $(APP_SOURCES) $(wildcard src/*.h) Info.plist
 	@mkdir -p "$(MACOS_DIR)"
 	$(CC) $(CFLAGS) $(ARCH_FLAGS) $(APP_SOURCES) $(FRAMEWORKS) -o "$(BINARY)"
 	@cp Info.plist "$(CONTENTS_DIR)/Info.plist"
@@ -39,9 +39,11 @@ install: build
 	cp -R "$(APP_BUNDLE)" "/Applications/"
 	open "/Applications/$(APP_NAME).app"
 
-test:
+$(BUILD_DIR)/tests: $(TEST_SOURCES) $(wildcard tests/*.h) $(wildcard src/*.h)
 	@mkdir -p "$(BUILD_DIR)"
-	$(CC) $(CFLAGS) -Isrc $(TEST_SOURCES) $(FRAMEWORKS) -o "$(BUILD_DIR)/tests"
+	$(CC) $(CFLAGS) -Isrc $(TEST_SOURCES) $(FRAMEWORKS) -o "$@"
+
+test: $(BUILD_DIR)/tests
 	"$(BUILD_DIR)/tests"
 
 screenshots:
