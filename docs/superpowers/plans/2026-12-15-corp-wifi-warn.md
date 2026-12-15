@@ -655,9 +655,11 @@ static void testCorruptJSONIsBackedUp(void) {
         if ([name hasPrefix:@"config.json.corrupt-"]) backupName = name;
     }
     CWAssertTrue(backupName != nil);
-    NSString *backupContent = [NSString stringWithContentsOfFile:[directory URLByAppendingPathComponent:backupName].path
-                                                       encoding:NSUTF8StringEncoding error:NULL];
-    CWAssertEqualObjects(backupContent, @"{not json");
+    if (backupName != nil) {
+        NSString *backupContent = [NSString stringWithContentsOfFile:[directory URLByAppendingPathComponent:backupName].path
+                                                           encoding:NSUTF8StringEncoding error:NULL];
+        CWAssertEqualObjects(backupContent, @"{not json");
+    }
 }
 
 static void testWrongNetworksTypeIsCorrupt(void) {
