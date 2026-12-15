@@ -7,6 +7,7 @@ int main(void) {
     @autoreleasepool {
         CWRunDecisionTests();
         CWRunConfigStoreTests();
+        CWRunWiFiMonitorTests();
         NSInteger failures = CWTestFailureCount();
         if (failures == 0) {
             printf("ALL TESTS PASSED\n");

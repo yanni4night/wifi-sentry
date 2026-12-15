@@ -1,20 +1,31 @@
 #import "AppDelegate.h"
 
+#import "CWWiFiMonitor.h"
+#import "CWWiFiProbe.h"
+#import "CWStatusItemController.h"
+
+@interface AppDelegate () <CWWiFiMonitorDelegate, CWStatusItemControllerDelegate>
+@end
+
 @implementation AppDelegate {
-    NSStatusItem *_statusItem;
+    CWWiFiMonitor *_monitor;
+    CWStatusItemController *_statusItemController;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
-    _statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.image = [NSImage imageWithSystemSymbolName:@"wifi" accessibilityDescription:@"WiFi 警示"];
+    _statusItemController = [[CWStatusItemController alloc] initWithDelegate:self];
 
-    NSMenu *menu = [[NSMenu alloc] init];
-    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"退出 WiFi 警示"
-                                                 action:@selector(terminate:)
-                                          keyEquivalent:@"q"];
-    quit.target = NSApp;
-    [menu addItem:quit];
-    _statusItem.menu = menu;
+    _monitor = [[CWWiFiMonitor alloc] initWithProbe:[CWSystemWiFiProbe new]];
+    _monitor.delegate = self;
+    [_monitor start];
+}
+
+- (void)wifiMonitor:(CWWiFiMonitor *)monitor didUpdateState:(CWWiFiState *)state {
+    [_statusItemController updateWithState:state isMatched:NO isConfigured:NO];
+}
+
+- (void)statusItemQuit:(CWStatusItemController *)controller {
+    [NSApp terminate:nil];
 }
 
 @end
