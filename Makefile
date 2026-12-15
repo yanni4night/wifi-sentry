@@ -16,7 +16,10 @@ APP_SOURCES := $(wildcard src/*.m)
 
 TEST_SOURCES := $(wildcard tests/*.m) src/CWDecision.m src/CWConfigStore.m src/CWWiFiMonitor.m src/CWLoginItemManager.m
 
-.PHONY: all build run install clean test
+SCREENSHOT_SOURCES := tools/screenshots.m src/CWDecision.m src/CWToneStyle.m \
+                      src/CWBannerView.m src/CWCardView.m src/CWBorderView.m
+
+.PHONY: all build run install clean test screenshots
 
 all: build
 
@@ -40,6 +43,11 @@ test:
 	@mkdir -p "$(BUILD_DIR)"
 	$(CC) $(CFLAGS) -Isrc $(TEST_SOURCES) $(FRAMEWORKS) -o "$(BUILD_DIR)/tests"
 	"$(BUILD_DIR)/tests"
+
+screenshots:
+	@mkdir -p "$(BUILD_DIR)" docs/images
+	$(CC) $(CFLAGS) -Isrc $(SCREENSHOT_SOURCES) $(FRAMEWORKS) -o "$(BUILD_DIR)/screenshots"
+	"$(BUILD_DIR)/screenshots"
 
 clean:
 	rm -rf "$(BUILD_DIR)" "$(DIST_DIR)"
