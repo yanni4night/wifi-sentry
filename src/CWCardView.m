@@ -83,7 +83,7 @@ static const CGFloat CWCardMinimumHeight = 96;
                                                         xRadius:CWCardCornerRadius
                                                         yRadius:CWCardCornerRadius];
 
-    // 先在卡片形状周围画柔和的外发光，再画不透明底和描边，颜色都来自当前色调。
+    // 先在卡片形状周围画柔和的外发光，再画半透明底和描边，颜色都来自当前色调。
     NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
     NSShadow *glow = [[NSShadow alloc] init];
     glow.shadowColor = [accent colorWithAlphaComponent:0.9];
@@ -92,7 +92,7 @@ static const CGFloat CWCardMinimumHeight = 96;
 
     [NSGraphicsContext saveGraphicsState];
     [glow set];
-    [[CWToneStyle backgroundColorForTone:self.tone] setFill];
+    [[CWToneStyle translucentBackgroundColorForTone:self.tone] setFill];
     [path fill];
     [NSGraphicsContext restoreGraphicsState];
 

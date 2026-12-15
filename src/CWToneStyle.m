@@ -55,6 +55,10 @@ static CWTone CWClampedTone(CWTone tone) {
     return colors[(NSUInteger)CWClampedTone(tone)];
 }
 
++ (NSColor *)translucentBackgroundColorForTone:(CWTone)tone {
+    return [[self backgroundColorForTone:tone] colorWithAlphaComponent:0.7];
+}
+
 + (NSString *)localizedNameForTone:(CWTone)tone {
     static NSArray<NSString *> *names;
     static dispatch_once_t onceToken;

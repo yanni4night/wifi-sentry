@@ -39,7 +39,7 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 |---|---|
 | `src/main.m` | 进程入口：创建 `NSApplication`（Accessory 激活策略），安装最小 Edit 菜单以支持设置窗口的撤销/复制/粘贴快捷键，运行 `AppDelegate`。 |
 | `src/AppDelegate.h` | 应用委托声明。 |
-| `src/AppDelegate.m` | 应用装配与协调：配置目录、监视器、覆盖层、菜单栏、设置窗口、登录项；把 Wi‑Fi 状态转换为警告选择并刷新 UI；处理登录项切换与批准指引。 |
+| `src/AppDelegate.m` | 应用装配与协调：配置目录、监视器、覆盖层、菜单栏、设置窗口、登录项；把 Wi‑Fi 状态转换为警告选择并刷新 UI；处理登录项切换与批准指引；用 `NSProcessInfo` activity 禁用 App Nap，保证轮询与悬停计时器不被系统合并。 |
 | `src/CWDecision.h` | 纯逻辑数据模型与规则声明：Wi‑Fi 状态、安全类型、文案/网络条目/开放网络规则、警告选择、色调与模式序列化。 |
 | `src/CWDecision.m` | 上述规则的实现：`networksetup` 输出解析、SSID 精确匹配、`{WIFI_NAME}` 渲染、文案校验、安全类型分类、警告选择、模型相等性。 |
 | `src/CWConfigStore.h` | 配置对象 `CWConfig` 与持久化接口声明。 |
@@ -49,7 +49,7 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 | `src/CWWiFiMonitor.h` | 轮询监视器与委托协议声明。 |
 | `src/CWWiFiMonitor.m` | 每 2 秒轮询（默认，可在系统唤醒时立即检查），组装 `CWWiFiState`，仅在状态变化时通知委托。 |
 | `src/CWOverlayController.h` | 覆盖层控制接口声明。 |
-| `src/CWOverlayController.m` | 为每块屏幕创建置顶、无边框、点击穿透的 `NSPanel`，按模式装配 banner/card/border 视图；屏幕参数变化时重建。 |
+| `src/CWOverlayController.m` | 为每块屏幕创建置顶、无边框、点击穿透的 `NSPanel`，按模式装配 banner/card/border 视图；屏幕参数变化时重建；轮询全局鼠标位置实现悬停淡化（面板收不到鼠标事件）。 |
 | `src/CWBannerView.h` | 顶部警示条视图声明。 |
 | `src/CWBannerView.m` | 顶部警示条绘制：警告图标 + 渲染后的文案，配色来自色调。 |
 | `src/CWCardView.h` | 悬浮卡片视图声明（含发光外边距）。 |

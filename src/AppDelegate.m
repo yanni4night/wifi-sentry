@@ -20,9 +20,14 @@
     CWOverlayController *_overlay;
     CWWiFiMonitor *_monitor;
     CWWiFiState *_state;
+    id<NSObject> _appNapActivity;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    // 常驻监测 + 悬停淡化依赖定时器；App Nap 会把它们合并成数秒一次，必须显式禁用。
+    _appNapActivity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                    reason:@"持续监测 Wi-Fi 并在需要时显示警告"];
+
     NSFileManager *fileManager = [NSFileManager defaultManager];
     NSURL *supportDirectory = [[fileManager URLsForDirectory:NSApplicationSupportDirectory
                                                   inDomains:NSUserDomainMask] firstObject];
@@ -166,6 +171,11 @@
 
 - (void)statusItemQuit:(CWStatusItemController *)controller {
     [NSApp terminate:nil];
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    [[NSProcessInfo processInfo] endActivity:_appNapActivity];
+    _appNapActivity = nil;
 }
 
 #pragma mark - CWSettingsWindowControllerDelegate

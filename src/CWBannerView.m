@@ -71,7 +71,7 @@ static const CGFloat CWBannerSpacing = 10;
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    [[CWToneStyle backgroundColorForTone:self.tone] setFill];
+    [[CWToneStyle translucentBackgroundColorForTone:self.tone] setFill];
     NSRectFill(self.bounds);
 
     [[CWToneStyle accentColorForTone:self.tone] setFill];

@@ -89,7 +89,7 @@ static const CGFloat CWBorderSignBarWidth = 4;
                                                         yRadius:CWBorderSignCornerRadius];
 
     NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
-    [[CWToneStyle backgroundColorForTone:self.tone] setFill];
+    [[CWToneStyle translucentBackgroundColorForTone:self.tone] setFill];
     [path fill];
 
     [NSGraphicsContext saveGraphicsState];
@@ -134,6 +134,13 @@ static const CGFloat CWBorderSignBarWidth = 4;
 
 - (BOOL)isOpaque {
     return NO;
+}
+
+- (NSRect)hoverRegionInWindow {
+    if (self.signView == nil) {
+        return NSZeroRect;
+    }
+    return [self.signView convertRect:self.signView.bounds toView:nil];
 }
 
 - (void)buildSignWithMessage:(NSString *)message {

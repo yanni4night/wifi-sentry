@@ -9,6 +9,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface CWToneStyle : NSObject
 + (NSColor *)accentColorForTone:(CWTone)tone;
 + (NSColor *)backgroundColorForTone:(CWTone)tone;
+/// 半透明底色：能看清背后内容，同时保证白字可读。
++ (NSColor *)translucentBackgroundColorForTone:(CWTone)tone;
 + (NSString *)localizedNameForTone:(CWTone)tone;
 + (NSImage *)swatchImageForTone:(CWTone)tone;
 @end

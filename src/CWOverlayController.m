@@ -6,6 +6,9 @@
 #import "CWBorderView.h"
 #import "CWCardView.h"
 
+static const NSTimeInterval CWHoverPollInterval = 0.15;
+static const CGFloat CWHoverPeekAlpha = 0.3;
+
 static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
                                                 styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
@@ -33,6 +36,7 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
 
 @implementation CWOverlayController {
     NSMutableArray<NSPanel *> *_panels;
+    NSTimer *_hoverTimer;
     NSString *_lastRefreshKey;
     NSString *_lastMessage;
     CWTone _lastTone;
@@ -88,6 +92,42 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     _lastMode = (CWOverlayMode)-1;
 }
 
+#pragma mark - 悬停淡化
+
+// 面板是点击穿透的，收不到鼠标事件；因此轮询全局鼠标位置来实现“悬停即透视”。
+- (void)startHoverTracking {
+    [self stopHoverTracking];
+    __weak typeof(self) weakSelf = self;
+    _hoverTimer = [NSTimer scheduledTimerWithTimeInterval:CWHoverPollInterval
+                                                repeats:YES
+                                                  block:^(NSTimer *timer) {
+        [weakSelf updateHoverState];
+    }];
+}
+
+- (void)stopHoverTracking {
+    [_hoverTimer invalidate];
+    _hoverTimer = nil;
+}
+
+- (void)updateHoverState {
+    NSPoint mouse = NSEvent.mouseLocation;
+    for (NSPanel *panel in _panels) {
+        NSRect hoverRect = [self hoverScreenRectForPanel:panel];
+        BOOL hovered = !NSIsEmptyRect(hoverRect) && NSMouseInRect(mouse, hoverRect, NO);
+        panel.alphaValue = hovered ? CWHoverPeekAlpha : 1.0;
+    }
+}
+
+- (NSRect)hoverScreenRectForPanel:(NSPanel *)panel {
+    if (_lastMode == CWOverlayModeBorder && [panel.contentView isKindOfClass:[CWBorderView class]]) {
+        // 描边层覆盖整屏，悬停只应作用于顶部警示牌。
+        NSRect windowRect = [(CWBorderView *)panel.contentView hoverRegionInWindow];
+        return [panel convertRectToScreen:windowRect];
+    }
+    return panel.frame;
+}
+
 #pragma mark - Panels
 
 - (void)rebuildPanels {
@@ -123,6 +163,9 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     }
 
     self.isShowingWarning = _panels.count > 0;
+    if (_panels.count > 0) {
+        [self startHoverTracking];
+    }
 }
 
 - (NSPanel *)bannerPanelForScreen:(NSScreen *)screen {
@@ -194,6 +237,7 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
 }
 
 - (void)removeAllPanels {
+    [self stopHoverTracking];
     for (NSPanel *panel in _panels) {
         [panel orderOut:nil];
     }
