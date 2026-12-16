@@ -85,13 +85,13 @@ v1 是一个“命中公司 Wi‑Fi 时持续显示网络安全警告”的菜�
 
 规则：
 - **`mode` 保持在顶层**（`banner` / `card` / `border`），与 v1 相同；迁移时保留 v1 的值，缺失或非法时回退 `banner`。
-- **迁移**：`version == 1` 时，创建一条默认文案（上例文本），每个旧网络转为 `{ssid, 默认文案, red}`；保留 `mode`；保存为 v2。v1 的自定义 `message` 字段不迁移（其语义已被文案库取代）。
+- **迁移**：`version == 1` 时，使用默认文案集（通用 + 开放网络两条），每个旧网络转为 `{ssid, 通用文案, red}`；保留 `mode`；保存为 v2。v1 的自定义 `message` 字段不迁移（其语义已被文案库取代）。
 - **清洗**（加载时）：`messages` 去掉空文本与重复 id；为空时生成默认文案。`networks` 去掉空 SSID 与重复 SSID（保留首次出现的首尾空格）。`messageID` 不存在时回退到第一条文案；`tone` 非法时回退 `red`。
 - **色调枚举**：`red`、`orange`、`amber`、`blue`、`purple`、`green`、`graphite`。每种色调定义强调色 + 深色背景，正文统一为高对比白字。建议色值：red `#FF453A`/`#2B0B0B`，orange `#FF9F0A`/`#2B1606`，amber `#FFD60A`/`#2B2306`，blue `#0A84FF`/`#06182B`，purple `#BF5AF2`/`#1E062B`，green `#30D158`/`#062B10`，graphite `#8E8E93`/`#1C1C1E`。
 - **文案校验**：非空（非纯空白），长度 ≤200（`NSString.length`）。占位符替换：所有 `{WIFI_NAME}` → 当前 SSID；未知花括号原样保留；模板不含占位符时就不显示 SSID（用户的选择）。
 - **至少一条文案**；正在被任何网络（或开放网络规则）使用的文案**不可删除**（UI 阻止并提示先修改引用方）。
 - 新增网络默认使用第一条文案与 `red`。
-- **开放网络规则**（`openNetwork`）：缺省或字段非法时使用默认值 `enabled = true`、`tone = amber`、`treatWEPAsInsecure = true`、`messageID = 第一条文案`。默认开启，因为提醒风险网络正是本应用的用途；用户可关闭。
+- **开放网络规则**（`openNetwork`）：缺省或字段非法时使用默认值 `enabled = true`、`tone = amber`、`treatWEPAsInsecure = true`、`messageID = 第一条文案`。全新初始化（无配置文件）时默认文案集为两条：通用文案与开放网络专用文案（`CWDefaultOpenNetworkMessageText`），开放网络规则指向后者。默认开启，因为提醒风险网络正是本应用的用途；用户可关闭。
 - **安全类型**：由 CoreWLAN 的 `CWInterface.security` 读取（公开 API，不需要定位授权），映射为：`None` → 开放；`WEP`/`DynamicWEP` → WEP；`OWE`/`OWE Transition` → OWE；WPA 系列 → WPA；WPA2 系列 → WPA2；WPA3/过渡 → WPA3；Enterprise 系列 → 企业级；其余 → 未知。
 - **判定**：开放网络永远视为不安全；WEP 仅在 `treatWEPAsInsecure` 为真时视为不安全；OWE/WPA/WPA3/企业级/未知不触发该规则（未知只在状态区显示，不谎报为开放）。只在已连接时判定。
 - **优先级**：SSID 名单中的条目优先于开放网络规则；未命中名单时才应用开放规则。

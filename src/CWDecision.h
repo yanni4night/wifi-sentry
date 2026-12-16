@@ -53,6 +53,7 @@ typedef NS_ENUM(NSInteger, CWTone) {
 
 extern const NSUInteger CWMaxMessageTextLength; // 200
 extern NSString * const CWDefaultMessageText;
+extern NSString * const CWDefaultOpenNetworkMessageText;
 // @"当前网络 {WIFI_NAME}：请勿登录个人账号、传输敏感资料或进行敏感操作。"
 
 @interface CWMessage : NSObject

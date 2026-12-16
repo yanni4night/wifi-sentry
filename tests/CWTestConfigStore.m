@@ -22,8 +22,11 @@ static NSDictionary *readJSON(NSURL *directory) {
 static void testMissingConfigReturnsDefaults(void) {
     CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:makeTempDirectory()];
     CWConfig *config = [store loadConfig];
-    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualIntegers(config.messages.count, 2);
     CWAssertEqualObjects(config.messages[0].text, CWDefaultMessageText);
+    CWAssertEqualObjects(config.messages[1].text, CWDefaultOpenNetworkMessageText);
+    // 开放网络默认使用自己那条独立文案，而不是通用文案。
+    CWAssertEqualObjects(config.openNetwork.messageID, config.messages[1].identifier);
     CWAssertEqualIntegers(config.networks.count, 0);
     CWAssertEqualIntegers(config.mode, CWOverlayModeBanner);
     CWAssertEqualObjects(store.lastLoadWarning, @"");
@@ -35,8 +38,9 @@ static void testMigratesVersion1Config(void) {
                  @"mode": @"border", @"message": @"旧文案" }, directory);
     CWConfigStore *store = [[CWConfigStore alloc] initWithDirectoryURL:directory];
     CWConfig *config = [store loadConfig];
-    CWAssertEqualIntegers(config.messages.count, 1);
+    CWAssertEqualIntegers(config.messages.count, 2);
     CWAssertEqualObjects(config.messages[0].text, CWDefaultMessageText);
+    CWAssertEqualObjects(config.messages[1].text, CWDefaultOpenNetworkMessageText);
     CWAssertEqualIntegers(config.networks.count, 2);
     CWAssertEqualObjects(config.networks[0].ssid, @"A");
     CWAssertEqualObjects(config.networks[1].ssid, @"B ");
@@ -166,7 +170,7 @@ static void testOpenNetworkRuleDefaultsAndRoundTrip(void) {
     CWAssertTrue(config.openNetwork.enabled);
     CWAssertEqualIntegers(config.openNetwork.tone, CWToneAmber);
     CWAssertTrue(config.openNetwork.treatWEPAsInsecure);
-    CWAssertEqualObjects(config.openNetwork.messageID, config.messages[0].identifier);
+    CWAssertEqualObjects(config.openNetwork.messageID, config.messages[1].identifier);
 
     config.openNetwork.enabled = NO;
     config.openNetwork.tone = CWTonePurple;
@@ -178,7 +182,7 @@ static void testOpenNetworkRuleDefaultsAndRoundTrip(void) {
     CWAssertTrue(!loaded.openNetwork.enabled);
     CWAssertEqualIntegers(loaded.openNetwork.tone, CWTonePurple);
     CWAssertTrue(!loaded.openNetwork.treatWEPAsInsecure);
-    CWAssertEqualObjects(loaded.openNetwork.messageID, loaded.messages[0].identifier);
+    CWAssertEqualObjects(loaded.openNetwork.messageID, loaded.messages[1].identifier);
 }
 
 static void testOpenNetworkRuleMessageFallsBackToFirstMessage(void) {

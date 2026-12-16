@@ -132,6 +132,7 @@ CWWiFiState *CWParseNetworksetupOutput(NSString * _Nullable output) {
 }
 
 NSString * const CWDefaultMessageText = @"当前网络 {WIFI_NAME}：请勿登录个人账号、传输敏感资料或进行敏感操作。";
+NSString * const CWDefaultOpenNetworkMessageText = @"你正在使用开放网络 {WIFI_NAME}：该网络未加密，请勿登录账号、传输敏感资料或进行支付。";
 const NSUInteger CWMaxMessageTextLength = 200;
 
 #pragma mark - Message model

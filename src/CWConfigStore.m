@@ -20,9 +20,14 @@ static const NSInteger CWConfigVersion = 2;
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _messages = @[[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString text:CWDefaultMessageText]];
+        // 默认给开放网络一条独立文案：它的提醒措辞与普通受监控网络不同。
+        CWMessage *generalMessage = [CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString
+                                                                text:CWDefaultMessageText];
+        CWMessage *openNetworkMessage = [CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString
+                                                                    text:CWDefaultOpenNetworkMessageText];
+        _messages = @[generalMessage, openNetworkMessage];
         _networks = @[];
-        _openNetwork = [CWOpenNetworkRule defaultRuleWithMessageID:_messages.firstObject.identifier];
+        _openNetwork = [CWOpenNetworkRule defaultRuleWithMessageID:openNetworkMessage.identifier];
         _mode = CWOverlayModeBanner;
     }
     return self;
