@@ -188,6 +188,9 @@ static const CGFloat CWMessageSheetEditorHeight = 140;
                        forOrientation:NSLayoutConstraintOrientationHorizontal];
 
         [_listStack addArrangedSubview:row];
+        // 列表是竖向堆栈，行必须显式拉满宽度，否则选中背景只包住文字。
+        [row.widthAnchor constraintEqualToAnchor:_listStack.widthAnchor
+                                        constant:-2 * CWMessageListRowInset].active = YES;
         [_rowButtons addObject:row];
         [self updateRow:row forMessage:message selected:[message.identifier isEqualToString:_selectedMessageID]];
         index += 1;
@@ -201,7 +204,8 @@ static const CGFloat CWMessageSheetEditorHeight = 140;
     paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary<NSAttributedStringKey, id> *attributes = @{
         NSFontAttributeName: [NSFont systemFontOfSize:12],
-        NSForegroundColorAttributeName: selected ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
+        // 选中行是我们自己画的蓝底，固定用白字（alternateSelectedControlTextColor 在非 key 窗口会变黑）。
+        NSForegroundColorAttributeName: selected ? NSColor.whiteColor : NSColor.labelColor,
         NSParagraphStyleAttributeName: paragraph,
     };
     row.attributedTitle = [[NSAttributedString alloc] initWithString:summary attributes:attributes];
