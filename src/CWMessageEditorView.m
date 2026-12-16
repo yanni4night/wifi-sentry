@@ -1,10 +1,11 @@
 #import "CWMessageEditorView.h"
 
-static const CGFloat CWMessageListHeight = 96;
-static const CGFloat CWMessageEditorHeight = 80;
+static const CGFloat CWMessageListHeight = 150;
 static const CGFloat CWMessageListRowInset = 4;
 static const CGFloat CWMessageEditorSpacing = 8;
 static const CGFloat CWMessageRowMinimumHeight = 22;
+static const CGFloat CWMessageSheetWidth = 420;
+static const CGFloat CWMessageSheetEditorHeight = 140;
 
 // 列表的文档视图从顶部开始排布；NSView 默认坐标原点在左下角。
 @interface CWMessageEditorDocumentView : NSView
@@ -26,18 +27,21 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
 
     NSStackView *_listStack;
     NSMutableArray<NSButton *> *_rowButtons;
-    NSTextView *_textView;
-    NSString *_loadedMessageID;
+    NSButton *_editButton;
     NSButton *_deleteButton;
-    NSTextField *_countLabel;
-    NSTextField *_errorLabel;
+
+    // 编辑弹窗中的控件；弹窗关闭后全部置空。
+    NSTextView *_sheetTextView;
+    NSButton *_sheetSaveButton;
+    NSTextField *_sheetCountLabel;
+    NSString *_sheetMessageID;
+    BOOL _sheetIsNew;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
         [self buildSubviews];
-        [self updateMessages:@[] inUseMessageIDs:[NSSet set]];
     }
     return self;
 }
@@ -66,50 +70,21 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     NSScrollView *listScrollView = [self scrollViewWithDocument:_listStack];
     [listScrollView.heightAnchor constraintEqualToConstant:CWMessageListHeight].active = YES;
 
-    // 初始宽度取 0：滚动视图从 0 宽开始布局，宽度可伸缩的文本视图会随裁剪视图一起长到正确宽度。
-    _textView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 0, CWMessageEditorHeight)];
-    _textView.font = [NSFont systemFontOfSize:13];
-    _textView.delegate = self;
-    _textView.richText = NO;
-    _textView.allowsUndo = YES;
-    _textView.autoresizingMask = NSViewWidthSizable;
-    _textView.minSize = NSMakeSize(0, CWMessageEditorHeight);
-    _textView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-    _textView.verticallyResizable = YES;
-    _textView.horizontallyResizable = NO;
-    _textView.textContainer.widthTracksTextView = YES;
-    _textView.textContainer.containerSize = NSMakeSize(0, CGFLOAT_MAX);
-
-    NSScrollView *editorScrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    editorScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    editorScrollView.hasVerticalScroller = YES;
-    editorScrollView.autohidesScrollers = YES;
-    editorScrollView.borderType = NSBezelBorder;
-    editorScrollView.documentView = _textView;
-    [editorScrollView.heightAnchor constraintEqualToConstant:CWMessageEditorHeight].active = YES;
-
     NSButton *addButton = [NSButton buttonWithTitle:@"添加" target:self action:@selector(addMessage:)];
+    _editButton = [NSButton buttonWithTitle:@"编辑" target:self action:@selector(editMessage:)];
     _deleteButton = [NSButton buttonWithTitle:@"删除" target:self action:@selector(deleteMessage:)];
-    NSStackView *buttonRow = [NSStackView stackViewWithViews:@[addButton, _deleteButton]];
+    NSStackView *buttonRow = [NSStackView stackViewWithViews:@[addButton, _editButton, _deleteButton]];
     buttonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     buttonRow.alignment = NSLayoutAttributeCenterY;
     buttonRow.spacing = CWMessageEditorSpacing;
 
-    NSTextField *hintLabel = [NSTextField labelWithString:@"{WIFI_NAME} 会替换为当前网络名称"];
+    NSTextField *hintLabel = [NSTextField labelWithString:@"双击条目或点“编辑”修改；{WIFI_NAME} 会替换为当前网络名称"];
     hintLabel.font = [NSFont systemFontOfSize:11];
     hintLabel.textColor = NSColor.secondaryLabelColor;
-
-    _countLabel = [NSTextField labelWithString:@""];
-    _countLabel.font = [NSFont systemFontOfSize:11];
-    _countLabel.textColor = NSColor.secondaryLabelColor;
-
-    _errorLabel = [NSTextField labelWithString:@""];
-    _errorLabel.font = [NSFont systemFontOfSize:11];
-    _errorLabel.textColor = NSColor.systemRedColor;
-    _errorLabel.hidden = YES;
+    hintLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
     NSStackView *stack = [NSStackView stackViewWithViews:@[
-        listScrollView, editorScrollView, buttonRow, hintLabel, _countLabel, _errorLabel,
+        listScrollView, buttonRow, hintLabel,
     ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeWidth;
@@ -123,6 +98,8 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
         [stack.topAnchor constraintEqualToAnchor:self.topAnchor],
         [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
     ]];
+
+    [self updateButtons];
 }
 
 - (NSScrollView *)scrollViewWithDocument:(NSView *)documentView {
@@ -161,10 +138,6 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
 - (void)updateMessages:(NSArray<CWMessage *> *)messages
        inUseMessageIDs:(NSSet<NSString *> *)inUseMessageIDs {
     _messages = [messages mutableCopy] ?: [NSMutableArray array];
-    if (_messages.count == 0) {
-        [_messages addObject:[CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString
-                                                         text:CWDefaultMessageText]];
-    }
     _inUseMessageIDs = [inUseMessageIDs copy] ?: [NSSet set];
 
     if (_selectedMessageID == nil || CWMessageWithIdentifier(_messages, _selectedMessageID) == nil) {
@@ -172,24 +145,17 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     }
 
     [self reloadMessageList];
-    [self loadSelectedMessageIntoEditor];
-    [self updateDeleteButton];
-}
-
-- (CWMessage *)selectedMessage {
-    if (_selectedMessageID != nil) {
-        CWMessage *message = CWMessageWithIdentifier(_messages, _selectedMessageID);
-        if (message != nil) {
-            return message;
-        }
-    }
-    return _messages.firstObject;
+    [self updateButtons];
 }
 
 - (NSUInteger)selectedIndex {
+    return [self indexOfMessageID:_selectedMessageID];
+}
+
+- (NSUInteger)indexOfMessageID:(NSString *)messageID {
     NSUInteger index = 0;
     for (CWMessage *message in _messages) {
-        if (_selectedMessageID != nil && [message.identifier isEqualToString:_selectedMessageID]) {
+        if (messageID != nil && [message.identifier isEqualToString:messageID]) {
             return index;
         }
         index += 1;
@@ -229,7 +195,8 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
 }
 
 - (void)updateRow:(NSButton *)row forMessage:(CWMessage *)message selected:(BOOL)selected {
-    NSString *summary = [message.text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    NSString *summary = [[message.text stringByReplacingOccurrencesOfString:@"\n" withString:@" "]
+        stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary<NSAttributedStringKey, id> *attributes = @{
@@ -261,114 +228,24 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     if (index >= _messages.count) {
         return;
     }
-    CWMessage *message = _messages[index];
-    if ([message.identifier isEqualToString:_selectedMessageID]) {
-        return;
-    }
-    _selectedMessageID = message.identifier;
+    _selectedMessageID = _messages[index].identifier;
     [self refreshRowSelection];
-    [self loadSelectedMessageIntoEditor];
-}
-
-#pragma mark - Editor
-
-- (void)loadSelectedMessageIntoEditor {
-    CWMessage *message = [self selectedMessage];
-    NSString *text = message.text ?: @"";
-    if (message.identifier != nil && ![_loadedMessageID isEqualToString:message.identifier]) {
-        // 切换文案时清空撤销栈：否则 ⌘Z 可能把上一条文案的内容回放到当前文案并保存。
-        [_textView.undoManager removeAllActions];
-        _loadedMessageID = message.identifier;
+    [self updateButtons];
+    if (NSApp.currentEvent.clickCount == 2) {
+        [self presentEditorForMessageID:_selectedMessageID];
     }
-    if (![_textView.string isEqualToString:text]) {
-        _textView.string = text;
-        _textView.font = [NSFont systemFontOfSize:13];
-        [_textView setSelectedRange:NSMakeRange(text.length, 0)];
-    }
-    [self updateCountForLength:_textView.string.length];
-    _errorLabel.hidden = YES;
-}
-
-- (void)updateCountForLength:(NSUInteger)length {
-    _countLabel.stringValue = [NSString stringWithFormat:@"%lu / %lu",
-                               (unsigned long)length,
-                               (unsigned long)CWMaxMessageTextLength];
-}
-
-- (void)showError:(NSString *)message {
-    _errorLabel.stringValue = message;
-    _errorLabel.hidden = NO;
-}
-
-- (BOOL)textView:(NSTextView *)textView
-    shouldChangeTextInRange:(NSRange)affectedCharRange
-    replacementString:(NSString *)replacementString {
-    if (textView != _textView) {
-        return YES;
-    }
-    NSUInteger currentLength = textView.string.length;
-    NSUInteger removedLength = MIN(affectedCharRange.length, currentLength);
-    NSUInteger newLength = currentLength - removedLength + replacementString.length;
-    if (newLength <= CWMaxMessageTextLength) {
-        return YES;
-    }
-    // 超限时拒绝整段输入（而不是静默截断），并在提示区域说明原因。
-    NSBeep();
-    [self showError:[NSString stringWithFormat:@"最多 %lu 字", (unsigned long)CWMaxMessageTextLength]];
-    return NO;
-}
-
-- (void)textDidChange:(NSNotification *)notification {
-    if (notification.object != _textView) {
-        return;
-    }
-    // 输入法组字（marked text）期间 AppKit 也会发 textDidChange：此时拼音等片段尚未确认，
-    // 不能校验、保存或通知，否则会把组字中间态写进配置。
-    if (_textView.hasMarkedText) {
-        return;
-    }
-
-    NSString *text = _textView.string;
-    [self updateCountForLength:text.length];
-
-    if (!CWIsValidMessageText(text)) {
-        NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (trimmed.length == 0) {
-            [self showError:@"文案不能为空"];
-        } else {
-            [self showError:[NSString stringWithFormat:@"最多 %lu 字", (unsigned long)CWMaxMessageTextLength]];
-        }
-        return;
-    }
-    _errorLabel.hidden = YES;
-
-    NSUInteger index = [self selectedIndex];
-    if (index == NSNotFound) {
-        return;
-    }
-    CWMessage *current = _messages[index];
-    if ([current.text isEqualToString:text]) {
-        return;
-    }
-    _messages[index] = [CWMessage messageWithIdentifier:current.identifier text:text];
-    if (index < _rowButtons.count) {
-        [self updateRow:_rowButtons[index] forMessage:_messages[index] selected:YES];
-    }
-    [self notifyMessagesChanged];
 }
 
 #pragma mark - Actions
 
 - (void)addMessage:(id)sender {
-    CWMessage *message = [CWMessage messageWithIdentifier:NSUUID.UUID.UUIDString
-                                                     text:@"新提醒：{WIFI_NAME}"];
-    [_messages addObject:message];
-    _selectedMessageID = message.identifier;
-    [self reloadMessageList];
-    [self loadSelectedMessageIntoEditor];
-    [self updateDeleteButton];
-    [self notifyMessagesChanged];
-    [_textView.window makeFirstResponder:_textView];
+    [self presentEditorForMessageID:nil];
+}
+
+- (void)editMessage:(id)sender {
+    if ([self selectedIndex] != NSNotFound) {
+        [self presentEditorForMessageID:_selectedMessageID];
+    }
 }
 
 - (void)deleteMessage:(id)sender {
@@ -384,21 +261,21 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
         NSAlert *alert = [[NSAlert alloc] init];
         alert.alertStyle = NSAlertStyleWarning;
         alert.messageText = @"无法删除文案";
-        alert.informativeText = @"该文案正被网络使用，请先修改这些网络。";
+        alert.informativeText = @"该文案正被网络或开放网络提醒使用，请先修改这些引用。";
         [alert runModal];
         return;
     }
 
     [_messages removeObjectAtIndex:index];
     NSUInteger nextIndex = MIN(index, _messages.count - 1);
-    _selectedMessageID = _messages[nextIndex].identifier;
+    _selectedMessageID = _messages.count > 0 ? _messages[nextIndex].identifier : nil;
     [self reloadMessageList];
-    [self loadSelectedMessageIntoEditor];
-    [self updateDeleteButton];
+    [self updateButtons];
     [self notifyMessagesChanged];
 }
 
-- (void)updateDeleteButton {
+- (void)updateButtons {
+    _editButton.enabled = [self selectedIndex] != NSNotFound;
     _deleteButton.enabled = _messages.count > 1;
 }
 
@@ -406,6 +283,159 @@ static const CGFloat CWMessageRowMinimumHeight = 22;
     if (self.onMessagesChanged != nil) {
         self.onMessagesChanged([_messages copy]);
     }
+}
+
+#pragma mark - Edit sheet
+
+- (void)presentEditorForMessageID:(NSString *)messageID {
+    if (self.window == nil) {
+        return;
+    }
+    CWMessage *existing = messageID != nil ? CWMessageWithIdentifier(_messages, messageID) : nil;
+    if (messageID != nil && existing == nil) {
+        return;
+    }
+
+    _sheetIsNew = (existing == nil);
+    _sheetMessageID = existing.identifier ?: NSUUID.UUID.UUIDString;
+    NSString *text = existing.text ?: @"新提醒：{WIFI_NAME}";
+
+    NSScrollView *editorScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 30, CWMessageSheetWidth, CWMessageSheetEditorHeight)];
+    editorScrollView.autoresizingMask = NSViewWidthSizable;
+    editorScrollView.hasVerticalScroller = YES;
+    editorScrollView.autohidesScrollers = YES;
+    editorScrollView.borderType = NSBezelBorder;
+
+    NSTextView *textView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, CWMessageSheetWidth, CWMessageSheetEditorHeight)];
+    textView.font = [NSFont systemFontOfSize:13];
+    textView.delegate = self;
+    textView.richText = NO;
+    textView.allowsUndo = YES;
+    textView.autoresizingMask = NSViewWidthSizable;
+    textView.minSize = NSMakeSize(0, CWMessageSheetEditorHeight);
+    textView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
+    textView.verticallyResizable = YES;
+    textView.horizontallyResizable = NO;
+    textView.textContainer.widthTracksTextView = YES;
+    textView.textContainer.containerSize = NSMakeSize(0, CGFLOAT_MAX);
+    editorScrollView.documentView = textView;
+    _sheetTextView = textView;
+
+    NSTextField *hintLabel = [NSTextField labelWithString:@"{WIFI_NAME} 会替换为当前网络名称"];
+    hintLabel.font = [NSFont systemFontOfSize:11];
+    hintLabel.textColor = NSColor.secondaryLabelColor;
+    hintLabel.frame = NSMakeRect(0, 8, CWMessageSheetWidth - 110, 16);
+    hintLabel.autoresizingMask = NSViewMaxXMargin;
+
+    NSTextField *countLabel = [NSTextField labelWithString:@""];
+    countLabel.font = [NSFont systemFontOfSize:11];
+    countLabel.textColor = NSColor.secondaryLabelColor;
+    countLabel.alignment = NSTextAlignmentRight;
+    countLabel.frame = NSMakeRect(CWMessageSheetWidth - 100, 8, 100, 16);
+    countLabel.autoresizingMask = NSViewMinXMargin;
+    _sheetCountLabel = countLabel;
+
+    NSView *accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, CWMessageSheetWidth, 30 + CWMessageSheetEditorHeight)];
+    [accessory addSubview:editorScrollView];
+    [accessory addSubview:hintLabel];
+    [accessory addSubview:countLabel];
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = existing == nil ? @"新建文案" : @"编辑文案";
+    alert.accessoryView = accessory;
+    [alert addButtonWithTitle:@"保存"];
+    [alert addButtonWithTitle:@"取消"];
+    _sheetSaveButton = alert.buttons.firstObject;
+
+    [textView setString:text];
+    [textView setSelectedRange:NSMakeRange(text.length, 0)];
+    [self updateSheetState];
+
+    __weak typeof(self) weakSelf = self;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        CWMessageEditorView *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        if (response == NSAlertFirstButtonReturn) {
+            [strongSelf applySheetText];
+        }
+        [strongSelf clearSheetState];
+    }];
+
+    // 弹窗出现后把焦点放进文本框。
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CWMessageEditorView *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        [strongSelf.window makeFirstResponder:strongSelf->_sheetTextView];
+    });
+}
+
+- (void)updateSheetState {
+    NSString *text = _sheetTextView.string ?: @"";
+    _sheetCountLabel.stringValue = [NSString stringWithFormat:@"%lu / %lu",
+                                   (unsigned long)text.length,
+                                   (unsigned long)CWMaxMessageTextLength];
+    _sheetSaveButton.enabled = CWIsValidMessageText(text);
+}
+
+- (void)applySheetText {
+    NSString *text = _sheetTextView.string;
+    if (!CWIsValidMessageText(text) || _sheetMessageID == nil) {
+        return;
+    }
+    if (_sheetIsNew) {
+        [_messages addObject:[CWMessage messageWithIdentifier:_sheetMessageID text:text]];
+    } else {
+        NSUInteger index = [self indexOfMessageID:_sheetMessageID];
+        if (index == NSNotFound) {
+            return;
+        }
+        _messages[index] = [CWMessage messageWithIdentifier:_sheetMessageID text:text];
+    }
+    _selectedMessageID = _sheetMessageID;
+    [self reloadMessageList];
+    [self updateButtons];
+    [self notifyMessagesChanged];
+}
+
+- (void)clearSheetState {
+    _sheetTextView = nil;
+    _sheetSaveButton = nil;
+    _sheetCountLabel = nil;
+    _sheetMessageID = nil;
+}
+
+#pragma mark - NSTextViewDelegate
+
+- (BOOL)textView:(NSTextView *)textView
+    shouldChangeTextInRange:(NSRange)affectedCharRange
+    replacementString:(NSString *)replacementString {
+    if (textView != _sheetTextView) {
+        return YES;
+    }
+    NSUInteger currentLength = textView.string.length;
+    NSUInteger removedLength = MIN(affectedCharRange.length, currentLength);
+    NSUInteger newLength = currentLength - removedLength + replacementString.length;
+    if (newLength <= CWMaxMessageTextLength) {
+        return YES;
+    }
+    // 超限时拒绝整段输入（而不是静默截断）。
+    NSBeep();
+    return NO;
+}
+
+- (void)textDidChange:(NSNotification *)notification {
+    if (notification.object != _sheetTextView) {
+        return;
+    }
+    // 输入法组字期间不更新保存状态，避免把拼音中间态当作可保存文案。
+    if (_sheetTextView.hasMarkedText) {
+        return;
+    }
+    [self updateSheetState];
 }
 
 @end

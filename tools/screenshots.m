@@ -89,37 +89,17 @@ static BOOL CWScreenshotBorder(CWTone tone, NSString *fileName) {
 
 #pragma mark - Settings window
 
-static NSStackView *CWScreenshotSectionWithTitle(NSStackView *rootStack, NSString *title) {
-    for (NSView *view in rootStack.arrangedSubviews) {
-        if (![view isKindOfClass:[NSStackView class]]) {
-            continue;
-        }
-        NSStackView *section = (NSStackView *)view;
-        NSView *firstView = section.arrangedSubviews.firstObject;
-        if ([firstView isKindOfClass:[NSTextField class]]
-            && [((NSTextField *)firstView).stringValue isEqualToString:title]) {
-            return section;
+static NSTabView *CWScreenshotTabView(NSView *view) {
+    if ([view isKindOfClass:[NSTabView class]]) {
+        return (NSTabView *)view;
+    }
+    for (NSView *subview in view.subviews) {
+        NSTabView *found = CWScreenshotTabView(subview);
+        if (found != nil) {
+            return found;
         }
     }
     return nil;
-}
-
-static BOOL CWScreenshotScrollToSection(NSScrollView *scrollView, NSStackView *rootStack, NSString *title) {
-    NSStackView *section = CWScreenshotSectionWithTitle(rootStack, title);
-    if (section == nil) {
-        fprintf(stderr, "截图失败：找不到“%s”设置区\n", title.UTF8String);
-        return NO;
-    }
-
-    NSView *documentView = scrollView.documentView;
-    NSClipView *clipView = scrollView.contentView;
-    NSRect sectionRect = [section convertRect:section.bounds toView:documentView];
-    CGFloat maxOriginY = MAX(NSHeight(documentView.bounds) - NSHeight(clipView.bounds), 0);
-    CGFloat originY = MIN(MAX(NSMinY(sectionRect) - 8, 0), maxOriginY);
-    [clipView scrollToPoint:NSMakePoint(0, originY)];
-    [scrollView reflectScrolledClipView:clipView];
-    [documentView layoutSubtreeIfNeeded];
-    return YES;
 }
 
 static BOOL CWScreenshotSettings(void) {
@@ -192,29 +172,19 @@ static BOOL CWScreenshotSettings(void) {
         NSView *contentView = window.contentView;
         [contentView layoutSubtreeIfNeeded];
 
-        NSScrollView *scrollView = nil;
-        for (NSView *subview in contentView.subviews) {
-            if ([subview isKindOfClass:[NSScrollView class]]) {
-                scrollView = (NSScrollView *)subview;
-                break;
-            }
-        }
-        NSStackView *rootStack = nil;
-        for (NSView *subview in scrollView.documentView.subviews) {
-            if ([subview isKindOfClass:[NSStackView class]]) {
-                rootStack = (NSStackView *)subview;
-                break;
-            }
-        }
-        if (scrollView == nil || rootStack == nil) {
+        NSTabView *tabView = CWScreenshotTabView(contentView);
+        if (tabView == nil || tabView.numberOfTabViewItems < 3) {
             fprintf(stderr, "截图失败：设置窗口布局不符合预期\n");
             break;
         }
 
-        ok = CWScreenshotScrollToSection(scrollView, rootStack, @"文案")
-            && CWScreenshotWriteView(contentView, @"settings-messages.png");
-        ok = CWScreenshotScrollToSection(scrollView, rootStack, @"受监控的 Wi-Fi")
-            && CWScreenshotWriteView(contentView, @"settings-networks.png") && ok;
+        [tabView selectTabViewItemAtIndex:1]; // 文案
+        [contentView layoutSubtreeIfNeeded];
+        ok = CWScreenshotWriteView(contentView, @"settings-messages.png");
+
+        [tabView selectTabViewItemAtIndex:2]; // Wi-Fi
+        [contentView layoutSubtreeIfNeeded];
+        ok = CWScreenshotWriteView(contentView, @"settings-networks.png") && ok;
     } while (0);
 
     [fileManager removeItemAtURL:temporaryDirectory error:NULL];

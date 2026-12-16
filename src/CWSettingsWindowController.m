@@ -97,18 +97,38 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     NSView *contentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, CWSettingsWindowWidth, CWSettingsWindowHeight)];
     window.contentView = contentView;
 
+    NSTabView *tabView = [[NSTabView alloc] initWithFrame:NSZeroRect];
+    tabView.translatesAutoresizingMaskIntoConstraints = NO;
+    [contentView addSubview:tabView];
+    [NSLayoutConstraint activateConstraints:@[
+        [tabView.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:8],
+        [tabView.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-8],
+        [tabView.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:8],
+        [tabView.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-8],
+    ]];
+
+    [self addStatusSectionToStack:[self addTabWithTitle:@"状态" toTabView:tabView]];
+    [self addMessagesSectionToStack:[self addTabWithTitle:@"文案" toTabView:tabView]];
+
+    NSStackView *wifiStack = [self addTabWithTitle:@"Wi-Fi" toTabView:tabView];
+    [self addNetworksSectionToStack:wifiStack];
+    [self addOpenNetworkSectionToStack:wifiStack];
+
+    NSStackView *displayStack = [self addTabWithTitle:@"显示与启动" toTabView:tabView];
+    [self addDisplaySectionToStack:displayStack];
+    [self addLoginItemSectionToStack:displayStack];
+    [self addPrivacySectionToStack:displayStack];
+}
+
+/// 为一个 tab 建立“可滚动的垂直堆栈”，返回供各区段追加内容的 stack。
+- (NSStackView *)addTabWithTitle:(NSString *)title toTabView:(NSTabView *)tabView {
+    NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:title];
+    item.label = title;
+
     NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     scrollView.hasVerticalScroller = YES;
     scrollView.autohidesScrollers = YES;
     scrollView.borderType = NSNoBorder;
-    [contentView addSubview:scrollView];
-    [NSLayoutConstraint activateConstraints:@[
-        [scrollView.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor],
-        [scrollView.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor],
-        [scrollView.topAnchor constraintEqualToAnchor:contentView.topAnchor],
-        [scrollView.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor],
-    ]];
 
     NSStackView *stack = [NSStackView stackViewWithViews:@[]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -135,13 +155,9 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
         [stack.bottomAnchor constraintEqualToAnchor:documentView.bottomAnchor],
     ]];
 
-    [self addStatusSectionToStack:stack];
-    [self addMessagesSectionToStack:stack];
-    [self addNetworksSectionToStack:stack];
-    [self addOpenNetworkSectionToStack:stack];
-    [self addDisplaySectionToStack:stack];
-    [self addLoginItemSectionToStack:stack];
-    [self addPrivacySectionToStack:stack];
+    item.view = scrollView;
+    [tabView addTabViewItem:item];
+    return stack;
 }
 
 #pragma mark - View helpers
@@ -155,8 +171,8 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
 - (NSTextField *)wrappingLabel:(NSString *)text {
     NSTextField *label = [NSTextField wrappingLabelWithString:text];
     label.font = [NSFont systemFontOfSize:12];
-    // 窗口不可调整大小；显式给出换行宽度，避免 AppKit 按单行计算高度。
-    label.preferredMaxLayoutWidth = CWSettingsWindowWidth - 4 * CWSettingsHorizontalMargin;
+    // 窗口不可调整大小；显式给出换行宽度（tab 内容区略窄），避免 AppKit 按单行计算高度。
+    label.preferredMaxLayoutWidth = CWSettingsWindowWidth - 4 * CWSettingsHorizontalMargin - 20;
     return label;
 }
 
