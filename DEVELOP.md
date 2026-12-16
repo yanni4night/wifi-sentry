@@ -61,7 +61,7 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 | `src/CWMessageEditorView.h` | 文案库编辑器接口声明。 |
 | `src/CWMessageEditorView.m` | 文案列表、添加/编辑/删除；新增与编辑在弹窗中进行，含 200 字限制、空白校验与“使用中不可删除”提示。 |
 | `src/CWSettingsWindowController.h` | 设置窗口接口与委托声明。 |
-| `src/CWSettingsWindowController.m` | 设置窗口（4 个 tab：状态、文案、Wi‑Fi、显示与启动）；修改即时保存，失败回滚。 |
+| `src/CWSettingsWindowController.m` | 设置窗口（5 个 tab：状态、文案、Wi‑Fi、显示与启动、关于）；修改即时保存，失败回滚。 |
 | `src/CWStatusItemController.h` | 菜单栏控制器接口与委托声明。 |
 | `src/CWStatusItemController.m` | 菜单栏图标（随状态变化）与菜单（状态行、设置、登录项、退出）；登录项以混合态表示“等待批准”。 |
 | `src/CWLoginItemManager.h` | 登录项状态/动作枚举、管理器接口与 `SMAppService` 状态归一化函数。 |

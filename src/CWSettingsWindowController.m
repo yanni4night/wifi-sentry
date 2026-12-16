@@ -118,6 +118,8 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     [self addDisplaySectionToStack:displayStack];
     [self addLoginItemSectionToStack:displayStack];
     [self addPrivacySectionToStack:displayStack];
+
+    [self addAboutSectionToStack:[self addTabWithTitle:@"关于" toTabView:tabView]];
 }
 
 /// 为一个 tab 建立“可滚动的垂直堆栈”，返回供各区段追加内容的 stack。
@@ -380,6 +382,58 @@ static const NSUInteger CWNetworkMessageSummaryLength = 40;
     [root addArrangedSubview:privacyLabel];
     [privacyLabel.widthAnchor constraintEqualToAnchor:root.widthAnchor
                                             constant:-2 * CWSettingsHorizontalMargin].active = YES;
+}
+
+- (void)addAboutSectionToStack:(NSStackView *)root {
+    NSStackView *section = [self sectionInStack:root title:@"关于"];
+
+    NSImageView *iconView = [NSImageView imageViewWithImage:NSApp.applicationIconImage];
+    iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [NSLayoutConstraint activateConstraints:@[
+        [iconView.widthAnchor constraintEqualToConstant:64],
+        [iconView.heightAnchor constraintEqualToConstant:64],
+    ]];
+
+    NSTextField *nameLabel = [NSTextField labelWithString:@"WiFi Sentry（WiFi 哨兵）"];
+    nameLabel.font = [NSFont boldSystemFontOfSize:15];
+
+    NSDictionary<NSString *, id> *info = NSBundle.mainBundle.infoDictionary;
+    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"未知";
+    NSString *buildVersion = info[@"CFBundleVersion"] ?: @"未知";
+    NSTextField *versionLabel = [self singleLineLabel:
+        [NSString stringWithFormat:@"版本 %@（构建 %@）", shortVersion, buildVersion]];
+    versionLabel.textColor = NSColor.secondaryLabelColor;
+
+    NSStackView *textStack = [NSStackView stackViewWithViews:@[nameLabel, versionLabel]];
+    textStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    textStack.alignment = NSLayoutAttributeLeading;
+    textStack.spacing = 4;
+
+    NSStackView *header = [NSStackView stackViewWithViews:@[iconView, textStack]];
+    header.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    header.alignment = NSLayoutAttributeCenterY;
+    header.spacing = 12;
+    [section addArrangedSubview:header];
+
+    NSTextField *platformLabel = [self singleLineLabel:
+        @"适用于 macOS 13 及以上 · 通用二进制（Intel 与 Apple Silicon）"];
+    platformLabel.textColor = NSColor.secondaryLabelColor;
+    [section addArrangedSubview:platformLabel];
+
+    NSTextField *licenseLabel = [self singleLineLabel:@"MIT License · Copyright © 2026 yanni4night"];
+    licenseLabel.textColor = NSColor.secondaryLabelColor;
+    [section addArrangedSubview:licenseLabel];
+
+    NSButton *revealButton = [NSButton buttonWithTitle:@"打开配置文件夹"
+                                               target:self
+                                               action:@selector(revealConfigFolder:)];
+    [section addArrangedSubview:revealButton];
+}
+
+- (void)revealConfigFolder:(id)sender {
+    NSURL *directory = [_configStore.configFileURL URLByDeletingLastPathComponent];
+    [[NSWorkspace sharedWorkspace] openURL:directory];
 }
 
 #pragma mark - Config state
