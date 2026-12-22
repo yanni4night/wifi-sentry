@@ -223,7 +223,7 @@ make screenshots
 
 ## 发布说明
 
-- 版本信息在 `Info.plist`：`CFBundleShortVersionString` 为 `1.0.0`，`CFBundleVersion` 为 `1`；发布新版本时两者一起更新。
+- 版本信息在 `Info.plist`：`CFBundleShortVersionString` 为 `1.0.1`，`CFBundleVersion` 为 `2`；发布新版本时两者一起更新。
 - 产物：`dist/WiFiSentry.app`，通用二进制（x86_64 + arm64），ad-hoc 签名、未公证。
 - 安装：`make install`（复制到 `/Applications`）；登录项通常需要在“系统设置 > 通用 > 登录项”中批准。
 - 发布前检查清单：
