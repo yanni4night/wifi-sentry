@@ -2,8 +2,8 @@
 
 #import "CWToneStyle.h"
 
-static const CGFloat CWBorderSolidWidth = 12;
-static const CGFloat CWBorderGlowWidth = 28;
+static const CGFloat CWBorderSolidWidth = 6;
+static const CGFloat CWBorderGlowWidth = 16;
 static const CGFloat CWBorderSignMaxWidth = 460;
 static const CGFloat CWBorderSignGap = 12;
 static const CGFloat CWBorderSignPadding = 14;
@@ -136,6 +136,14 @@ static const CGFloat CWBorderSignBarWidth = 4;
     return NO;
 }
 
+- (void)setPeeking:(BOOL)peeking {
+    if (_peeking == peeking) {
+        return;
+    }
+    _peeking = peeking;
+    [self setNeedsDisplay:YES];
+}
+
 - (NSRect)hoverRegionInWindow {
     if (self.signView == nil) {
         return NSZeroRect;
@@ -226,6 +234,7 @@ static const CGFloat CWBorderSignBarWidth = 4;
     // 半像素内缩，保证最外层描边完全落在 visibleFrame 内，不压到菜单栏或 Dock。
     NSRect edgeRect = NSInsetRect(visibleFrame, 0.5, 0.5);
     NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
+    CGFloat visibility = self.peeking ? 0.15 : 1.0;
     for (CGFloat inset = 0; inset < CWBorderGlowWidth; inset += 1.0) {
         CGFloat alpha;
         if (inset < CWBorderSolidWidth) {
@@ -234,7 +243,7 @@ static const CGFloat CWBorderSignBarWidth = 4;
             CGFloat progress = (inset - CWBorderSolidWidth) / (CWBorderGlowWidth - CWBorderSolidWidth);
             alpha = pow(1.0 - progress, 1.6) * 0.7;
         }
-        [[accent colorWithAlphaComponent:alpha] setStroke];
+        [[accent colorWithAlphaComponent:alpha * visibility] setStroke];
         NSBezierPath *path = [NSBezierPath bezierPathWithRect:NSInsetRect(edgeRect, inset, inset)];
         path.lineWidth = 1;
         [path stroke];

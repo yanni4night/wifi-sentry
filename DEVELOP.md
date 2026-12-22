@@ -55,7 +55,7 @@ WiFi Sentry（WiFi 哨兵）的开发与构建指南：架构、配置模型、�
 | `src/CWCardView.h` | 悬浮卡片视图声明（含发光外边距）。 |
 | `src/CWCardView.m` | 悬浮卡片绘制：圆角、描边、发光阴影，配色来自色调。 |
 | `src/CWBorderView.h` | 屏幕描边 + 警示牌视图声明。 |
-| `src/CWBorderView.m` | 沿 `window.screen.visibleFrame` 绘制描边、向内渐变光晕与顶部居中警示牌。 |
+| `src/CWBorderView.m` | 沿 `window.screen.visibleFrame` 绘制约 6pt 描边、向内渐变光晕与顶部居中警示牌；鼠标靠近屏幕边缘时淡化描边（`peeking`），避免遮挡窗口边缘操作。 |
 | `src/CWToneStyle.h` | 色调样式接口声明。 |
 | `src/CWToneStyle.m` | 七种色调的强调色、深色背景、中文名与 12×12 菜单色块（配色的唯一来源）。 |
 | `src/CWMessageEditorView.h` | 文案库编辑器接口声明。 |

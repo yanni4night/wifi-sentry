@@ -8,6 +8,7 @@
 
 static const NSTimeInterval CWHoverPollInterval = 0.15;
 static const CGFloat CWHoverPeekAlpha = 0.3;
+static const CGFloat CWHoverEdgeBandWidth = 48;
 
 static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
@@ -113,19 +114,26 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
 - (void)updateHoverState {
     NSPoint mouse = NSEvent.mouseLocation;
     for (NSPanel *panel in _panels) {
-        NSRect hoverRect = [self hoverScreenRectForPanel:panel];
-        BOOL hovered = !NSIsEmptyRect(hoverRect) && NSMouseInRect(mouse, hoverRect, NO);
-        panel.alphaValue = hovered ? CWHoverPeekAlpha : 1.0;
+        if (_lastMode == CWOverlayModeBorder && [panel.contentView isKindOfClass:[CWBorderView class]]) {
+            CWBorderView *border = (CWBorderView *)panel.contentView;
+            NSRect signRect = [panel convertRectToScreen:[border hoverRegionInWindow]];
+            BOOL overSign = NSMouseInRect(mouse, signRect, NO);
+            // 靠近屏幕边缘时淡化描边，避免挡住窗口边缘的拖拽；警示牌保持可读。
+            border.peeking = overSign || [self mouse:mouse isNearScreenEdgeOfPanel:panel];
+            panel.alphaValue = overSign ? CWHoverPeekAlpha : 1.0;
+        } else {
+            panel.alphaValue = NSMouseInRect(mouse, panel.frame, NO) ? CWHoverPeekAlpha : 1.0;
+        }
     }
 }
 
-- (NSRect)hoverScreenRectForPanel:(NSPanel *)panel {
-    if (_lastMode == CWOverlayModeBorder && [panel.contentView isKindOfClass:[CWBorderView class]]) {
-        // 描边层覆盖整屏，悬停只应作用于顶部警示牌。
-        NSRect windowRect = [(CWBorderView *)panel.contentView hoverRegionInWindow];
-        return [panel convertRectToScreen:windowRect];
+- (BOOL)mouse:(NSPoint)mouse isNearScreenEdgeOfPanel:(NSPanel *)panel {
+    NSRect visibleFrame = panel.screen.visibleFrame;
+    if (NSIsEmptyRect(visibleFrame) || !NSMouseInRect(mouse, visibleFrame, NO)) {
+        return NO;
     }
-    return panel.frame;
+    NSRect inner = NSInsetRect(visibleFrame, CWHoverEdgeBandWidth, CWHoverEdgeBandWidth);
+    return !NSMouseInRect(mouse, inner, NO);
 }
 
 #pragma mark - Panels
