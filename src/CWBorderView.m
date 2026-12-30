@@ -1,5 +1,8 @@
 #import "CWBorderView.h"
 
+#import <CoreGraphics/CoreGraphics.h>
+#import <unistd.h>
+
 #import "CWToneStyle.h"
 
 static const CGFloat CWBorderSolidWidth = 6;
@@ -114,6 +117,7 @@ static const CGFloat CWBorderSignBarWidth = 4;
 @property (nonatomic, strong) NSLayoutConstraint *signWidthConstraint;
 @property (nonatomic, assign) CGFloat signTextWidth;
 @property (nonatomic) CWTone tone;
+@property (nonatomic) BOOL fullScreenCoverage;
 @end
 
 @implementation CWBorderView
@@ -171,20 +175,86 @@ static const CGFloat CWBorderSignBarWidth = 4;
     ]];
 }
 
-/// 把 `window.screen.visibleFrame` 换算到本视图（flipped）坐标系。
-- (NSRect)visibleFrameInView {
+/// 把描边区域的屏幕坐标换算到本视图（flipped）坐标系。
+/// 正常情况下是 `visibleFrame`（避开菜单栏与 Dock）；当本屏被全屏应用占满时是整块 `frame`。
+- (NSRect)borderFrameInView {
     NSWindow *window = self.window;
     NSScreen *screen = window.screen;
     if (window == nil || screen == nil) {
         return self.bounds;
     }
-    NSRect visibleFrame = screen.visibleFrame;
-    NSRect inWindow = [window convertRectFromScreen:visibleFrame];
+    NSRect frame = [self borderFrameInScreen];
+    NSRect inWindow = [window convertRectFromScreen:frame];
     return [self convertRect:inWindow fromView:nil];
 }
 
+- (NSRect)borderFrameInScreen {
+    NSWindow *window = self.window;
+    NSScreen *screen = window.screen;
+    if (window == nil || screen == nil) {
+        return NSZeroRect;
+    }
+    return self.fullScreenCoverage ? screen.frame : screen.visibleFrame;
+}
+
+/// 当前屏幕上是否有别的应用窗口铺满整块屏幕（即全屏应用）。
+/// 全屏时菜单栏和 Dock 被隐藏，描边应贴到物理屏幕边缘，而不是 visibleFrame。
+- (BOOL)fullScreenAppCoversScreen:(NSScreen *)screen {
+    NSRect frame = screen.frame;
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (NSIsEmptyRect(frame) || primary == nil) {
+        return NO;
+    }
+    // CGWindowList 采用以主屏左上角为原点的全局坐标。
+    NSRect primaryFrame = primary.frame;
+    CGRect target = CGRectMake(NSMinX(frame),
+                               NSMaxY(primaryFrame) - NSMaxY(frame),
+                               NSWidth(frame),
+                               NSHeight(frame));
+
+    NSArray<NSDictionary *> *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    pid_t selfPID = getpid();
+    const CGFloat tolerance = 2;
+    for (NSDictionary *info in windows) {
+        if ([info[(id)kCGWindowLayer] integerValue] != 0) {
+            continue;
+        }
+        if ([info[(id)kCGWindowOwnerPID] intValue] == selfPID) {
+            continue;
+        }
+        NSNumber *alpha = info[(id)kCGWindowAlpha];
+        if (alpha != nil && alpha.doubleValue < 0.5) {
+            continue;
+        }
+        CGRect bounds = CGRectZero;
+        if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds)) {
+            continue;
+        }
+        if (CGRectGetMinX(bounds) <= CGRectGetMinX(target) + tolerance
+            && CGRectGetMinY(bounds) <= CGRectGetMinY(target) + tolerance
+            && CGRectGetMaxX(bounds) >= CGRectGetMaxX(target) - tolerance
+            && CGRectGetMaxY(bounds) >= CGRectGetMaxY(target) - tolerance) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (void)refreshFullScreenCoverage {
+    NSWindow *window = self.window;
+    NSScreen *screen = window.screen;
+    BOOL covered = screen != nil && [self fullScreenAppCoversScreen:screen];
+    if (covered == self.fullScreenCoverage) {
+        return;
+    }
+    self.fullScreenCoverage = covered;
+    [self updateSignLayout];
+    self.needsDisplay = YES;
+}
+
 - (void)updateSignLayout {
-    NSRect visibleFrame = [self visibleFrameInView];
+    NSRect visibleFrame = [self borderFrameInView];
     if (NSWidth(visibleFrame) <= 0 || NSHeight(visibleFrame) <= 0) {
         return;
     }
@@ -216,6 +286,8 @@ static const CGFloat CWBorderSignBarWidth = 4;
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    NSWindow *window = self.window;
+    self.fullScreenCoverage = window.screen != nil && [self fullScreenAppCoversScreen:window.screen];
     [self updateSignLayout];
     self.needsDisplay = YES;
 }
@@ -226,12 +298,12 @@ static const CGFloat CWBorderSignBarWidth = 4;
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    NSRect visibleFrame = [self visibleFrameInView];
+    NSRect visibleFrame = [self borderFrameInView];
     if (NSIsEmptyRect(visibleFrame)) {
         return;
     }
 
-    // 半像素内缩，保证最外层描边完全落在 visibleFrame 内，不压到菜单栏或 Dock。
+    // 半像素内缩，保证最外层描边完全落在描边区域内；正常模式下不压到菜单栏或 Dock。
     NSRect edgeRect = NSInsetRect(visibleFrame, 0.5, 0.5);
     NSColor *accent = [CWToneStyle accentColorForTone:self.tone];
     CGFloat visibility = self.peeking ? 0.15 : 1.0;

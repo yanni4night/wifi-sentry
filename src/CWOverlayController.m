@@ -116,24 +116,22 @@ static NSPanel *CWCreateOverlayPanel(NSRect frame) {
     for (NSPanel *panel in _panels) {
         if (_lastMode == CWOverlayModeBorder && [panel.contentView isKindOfClass:[CWBorderView class]]) {
             CWBorderView *border = (CWBorderView *)panel.contentView;
+            // 每次轮询顺带检测全屏状态：进入/退出全屏应用时描边在整屏与 visibleFrame 间切换。
+            [border refreshFullScreenCoverage];
             NSRect signRect = [panel convertRectToScreen:[border hoverRegionInWindow]];
             BOOL overSign = NSMouseInRect(mouse, signRect, NO);
+            NSRect edgeFrame = [border borderFrameInScreen];
+            NSRect inner = NSInsetRect(edgeFrame, CWHoverEdgeBandWidth, CWHoverEdgeBandWidth);
+            BOOL nearEdge = !NSIsEmptyRect(edgeFrame)
+                && NSMouseInRect(mouse, edgeFrame, NO)
+                && !NSMouseInRect(mouse, inner, NO);
             // 靠近屏幕边缘时淡化描边，避免挡住窗口边缘的拖拽；警示牌保持可读。
-            border.peeking = overSign || [self mouse:mouse isNearScreenEdgeOfPanel:panel];
+            border.peeking = overSign || nearEdge;
             panel.alphaValue = overSign ? CWHoverPeekAlpha : 1.0;
         } else {
             panel.alphaValue = NSMouseInRect(mouse, panel.frame, NO) ? CWHoverPeekAlpha : 1.0;
         }
     }
-}
-
-- (BOOL)mouse:(NSPoint)mouse isNearScreenEdgeOfPanel:(NSPanel *)panel {
-    NSRect visibleFrame = panel.screen.visibleFrame;
-    if (NSIsEmptyRect(visibleFrame) || !NSMouseInRect(mouse, visibleFrame, NO)) {
-        return NO;
-    }
-    NSRect inner = NSInsetRect(visibleFrame, CWHoverEdgeBandWidth, CWHoverEdgeBandWidth);
-    return !NSMouseInRect(mouse, inner, NO);
 }
 
 #pragma mark - Panels
